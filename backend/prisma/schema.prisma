@@ -1,0 +1,394 @@
+// Scoped strictly to the `public` schema in Neon PostgreSQL 18.
+// Managed Neon Better Auth tables live in `neon_auth` and are intentionally excluded here.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+enum TaxMode {
+  INCLUSIVE
+  EXCLUSIVE
+}
+
+enum TerminalType {
+  WEB
+  MOBILE
+}
+
+enum UnitType {
+  pcs
+  kg
+  L
+  m
+}
+
+enum StockReason {
+  OPENING
+  PURCHASE
+  SALE
+  RETURN
+  VOID_REVERSAL
+  ADJUSTMENT
+}
+
+enum InvoiceStatus {
+  COMPLETED
+  VOIDED
+  PARTIAL_RETURN
+}
+
+enum PaymentMode {
+  CASH
+  QR_ONLINE
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum KhataEntryType {
+  DEBIT
+  PAYMENT
+}
+
+enum BillPaperWidth {
+  W58MM @map("58mm")
+  W80MM @map("80mm")
+}
+
+enum AppLanguage {
+  en
+  ta
+  hi
+}
+
+model UserProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  authUserId     String   @unique
+  email          String   @unique
+  name           String
+  role           UserRole @default(OWNER)
+  storeId        String?  @db.Uuid
+  managerPinHash String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  assignedStore       Store?         @relation("StoreStaff", fields: [storeId], references: [id], onDelete: SetNull)
+  ownedStores         Store[]        @relation("StoreOwner")
+  recoveryCodes       RecoveryCode[]
+  stockLedgerEntries  StockLedger[]
+  invoicesAsCashier   Invoice[]
+  approvedCreditNotes CreditNote[]
+  openedShifts        Shift[]
+
+  @@index([storeId])
+}
+
+model RecoveryCode {
+  id            String    @id @default(uuid()) @db.Uuid
+  userProfileId String    @db.Uuid
+  codeHash      String
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  userProfile UserProfile @relation(fields: [userProfileId], references: [id], onDelete: Cascade)
+
+  @@index([userProfileId])
+}
+
+model Store {
+  id                    String   @id @default(uuid()) @db.Uuid
+  ownerId               String   @db.Uuid
+  name                  String
+  address               String
+  phone                 String
+  gstin                 String?
+  upiVpa                String
+  logoUrl               String?
+  currency              String   @default("INR")
+  taxMode               TaxMode  @default(INCLUSIVE)
+  defaultTerminalPrefix String   @default("W")
+  onboardingCompleted   Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  owner         UserProfile    @relation("StoreOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  staff         UserProfile[]  @relation("StoreStaff")
+  terminals     Terminal[]
+  categories    Category[]
+  products      Product[]
+  stockLedger   StockLedger[]
+  invoices      Invoice[]
+  creditNotes   CreditNote[]
+  heldCarts     HeldCart[]
+  shifts        Shift[]
+  customers     Customer[]
+  khataEntries  KhataEntry[]
+  settings      StoreSettings?
+
+  @@index([ownerId])
+}
+
+model Terminal {
+  id           String       @id @default(uuid()) @db.Uuid
+  storeId      String       @db.Uuid
+  code         String
+  type         TerminalType @default(WEB)
+  lastSyncedAt DateTime?
+  createdAt    DateTime     @default(now())
+
+  store       Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  stockLedger StockLedger[]
+  invoices    Invoice[]
+  heldCarts   HeldCart[]
+  shifts      Shift[]
+
+  @@unique([storeId, code])
+  @@index([storeId])
+}
+
+model Category {
+  id                String   @id @default(uuid()) @db.Uuid
+  storeId           String   @db.Uuid
+  name              String
+  lowStockThreshold Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([storeId, name])
+  @@index([storeId])
+}
+
+model Product {
+  id                        String    @id @default(uuid()) @db.Uuid
+  storeId                   String    @db.Uuid
+  categoryId                String    @db.Uuid
+  sku                       String
+  barcode                   String?
+  name                      String
+  unitType                  UnitType  @default(pcs)
+  allowDecimalQty           Boolean   @default(false)
+  boxToUnitFactor           Decimal?  @db.Decimal(12, 3)
+  costPricePaise            Int
+  sellingPricePaise         Int
+  mrpPaise                  Int
+  taxRateBps                Int
+  hsnCode                   String
+  batchNo                   String?
+  expiryDate                DateTime?
+  lowStockThresholdOverride Int?
+  isActive                  Boolean   @default(true)
+  updatedAt                 DateTime  @updatedAt
+  createdAt                 DateTime  @default(now())
+
+  store        Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  stockLedger  StockLedger[]
+  invoiceItems InvoiceItem[]
+
+  @@unique([storeId, sku])
+  @@index([storeId, barcode])
+  @@index([storeId, categoryId])
+}
+
+/// APPEND-ONLY inventory ledger. Never update or delete rows after creation.
+model StockLedger {
+  id           String      @id @default(uuid()) @db.Uuid
+  storeId      String      @db.Uuid
+  productId    String      @db.Uuid
+  terminalId   String?     @db.Uuid
+  deltaQty     Decimal     @db.Decimal(12, 3)
+  reason       StockReason
+  refInvoiceId String?     @db.Uuid
+  note         String      @default("")
+  createdBy    String      @db.Uuid
+  createdAt    DateTime    @default(now())
+
+  store      Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  terminal   Terminal?   @relation(fields: [terminalId], references: [id], onDelete: SetNull)
+  refInvoice Invoice?    @relation(fields: [refInvoiceId], references: [id], onDelete: SetNull)
+  creator    UserProfile @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([storeId, productId, createdAt])
+  @@index([refInvoiceId])
+}
+
+/// IMMUTABLE financial document once COMPLETED. Adjustments go via CreditNote or VOIDED status reversal.
+model Invoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  storeId        String        @db.Uuid
+  terminalId     String        @db.Uuid
+  invoiceNumber  String
+  idempotencyKey String        @unique
+  status         InvoiceStatus @default(COMPLETED)
+  paymentMode    PaymentMode
+  subtotalPaise  Int
+  taxPaise       Int
+  discountPaise  Int           @default(0)
+  totalPaise     Int
+  customerId     String?       @db.Uuid
+  cashierId      String        @db.Uuid
+  createdAt      DateTime      @default(now())
+  syncedAt       DateTime?
+
+  store        Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  terminal     Terminal      @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  cashier      UserProfile   @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  items        InvoiceItem[]
+  creditNotes  CreditNote[]
+  stockLedger  StockLedger[]
+  khataEntries KhataEntry[]
+
+  @@unique([storeId, invoiceNumber])
+  @@index([storeId, createdAt])
+  @@index([storeId, customerId])
+}
+
+model InvoiceItem {
+  id                     String  @id @default(uuid()) @db.Uuid
+  invoiceId              String  @db.Uuid
+  productId              String  @db.Uuid
+  itemNameSnapshot       String
+  skuSnapshot            String
+  unitPricePaiseSnapshot Int
+  costPricePaiseSnapshot Int
+  taxRateBpsSnapshot     Int
+  quantity               Decimal @db.Decimal(12, 3)
+  lineTotalPaise         Int
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([productId])
+}
+
+model CreditNote {
+  id                  String   @id @default(uuid()) @db.Uuid
+  storeId             String   @db.Uuid
+  originalInvoiceId   String   @db.Uuid
+  reason              String
+  refundAmountPaise   Int
+  approvedByManagerId String   @db.Uuid
+  createdAt           DateTime @default(now())
+
+  store             Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  originalInvoice   Invoice     @relation(fields: [originalInvoiceId], references: [id], onDelete: Restrict)
+  approvedByManager UserProfile @relation(fields: [approvedByManagerId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, originalInvoiceId])
+}
+
+model HeldCart {
+  id         String   @id @default(uuid()) @db.Uuid
+  storeId    String   @db.Uuid
+  terminalId String   @db.Uuid
+  label      String
+  itemsJson  Json
+  updatedAt  DateTime @updatedAt
+
+  store    Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  terminal Terminal @relation(fields: [terminalId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, terminalId])
+}
+
+model Shift {
+  id               String      @id @default(uuid()) @db.Uuid
+  storeId          String      @db.Uuid
+  terminalId       String      @db.Uuid
+  openedById       String      @db.Uuid
+  openingCashPaise Int
+  expectedCashPaise Int
+  countedCashPaise Int?
+  status           ShiftStatus @default(OPEN)
+  openedAt         DateTime    @default(now())
+  closedAt         DateTime?
+
+  store      Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  terminal   Terminal    @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  openedBy   UserProfile @relation(fields: [openedById], references: [id], onDelete: Restrict)
+  pettyCash  PettyCash[]
+
+  @@index([storeId, terminalId, status])
+}
+
+model PettyCash {
+  id          String   @id @default(uuid()) @db.Uuid
+  shiftId     String   @db.Uuid
+  amountPaise Int
+  note        String
+  createdAt   DateTime @default(now())
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@index([shiftId])
+}
+
+model Customer {
+  id                 String   @id @default(uuid()) @db.Uuid
+  storeId            String   @db.Uuid
+  name               String
+  phone              String
+  creditBalancePaise Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  store        Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  invoices     Invoice[]
+  khataEntries KhataEntry[]
+
+  @@unique([storeId, phone])
+  @@index([storeId])
+}
+
+model KhataEntry {
+  id          String         @id @default(uuid()) @db.Uuid
+  customerId  String         @db.Uuid
+  storeId     String         @db.Uuid
+  amountPaise Int
+  type        KhataEntryType
+  invoiceId   String?        @db.Uuid
+  note        String         @default("")
+  createdAt   DateTime       @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  store    Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, customerId, createdAt])
+}
+
+model StoreSettings {
+  storeId        String         @id @db.Uuid
+  billPaperWidth BillPaperWidth @default(W80MM)
+  billHeaderText String         @default("")
+  billFooterText String         @default("Thank you for shopping with us!")
+  showLogo       Boolean        @default(true)
+  showGstin      Boolean        @default(true)
+  showSku        Boolean        @default(false)
+  appLanguage    AppLanguage    @default(en)
+  billLanguage   AppLanguage    @default(en)
+  syncEnabled    Boolean        @default(true)
+  updatedAt      DateTime       @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
