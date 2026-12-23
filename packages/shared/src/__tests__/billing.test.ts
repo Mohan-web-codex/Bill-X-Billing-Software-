@@ -1,0 +1,150 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addPaise,
+  buildUpiUri,
+  calculateCartTotals,
+  calculateLineTax,
+  createInvoiceSchema,
+  formatINR,
+  formatInvoiceNumber,
+  getIndianFiscalYearShort,
+  isValidHsnOrSac,
+  multiplyPaiseByQty,
+  paiseToRupeeString,
+  toPaise,
+} from '../index';
+
+describe('integer-paise money utilities', () => {
+  it('converts rupee strings accurately without float drift', () => {
+    assert.equal(toPaise('19.99'), 1999);
+    assert.equal(toPaise('0.1'), 10);
+    assert.equal(toPaise('1000'), 100000);
+    assert.equal(paiseToRupeeString(1999), '19.99');
+  });
+
+  it('multiplies integer paise by fractional kg/L quantities exactly', () => {
+    // 1.250 kg at ₹85.00/kg = 10625 paise (₹106.25)
+    assert.equal(multiplyPaiseByQty(8500, '1.25'), 10625);
+    // 0.333 kg at ₹100.00/kg = 3330 paise (₹33.30)
+    assert.equal(multiplyPaiseByQty(10000, '0.333'), 3330);
+    assert.equal(addPaise(10625, 3330), 13955);
+  });
+
+  it('formats INR with Indian digit grouping', () => {
+    assert.equal(formatINR(12345678), '₹1,23,456.78');
+    assert.equal(formatINR(500), '₹5.00');
+  });
+});
+
+describe('GST tax & cart engine', () => {
+  it('preserves exact total = base + tax in INCLUSIVE mode with CGST/SGST split', () => {
+    const line = calculateLineTax({
+      unitPricePaise: 10000, // ₹100.00 inclusive of 18% GST
+      quantity: 1,
+      taxRateBps: 1800,
+      taxMode: 'INCLUSIVE',
+      supplyType: 'INTRA_STATE',
+    });
+
+    assert.equal(line.lineTotalPaise, 10000);
+    assert.equal(line.basePaise + line.taxPaise, line.lineTotalPaise);
+    assert.equal(line.cgstPaise + line.sgstPaise, line.taxPaise);
+    assert.equal(line.igstPaise, 0);
+  });
+
+  it('computes IGST in EXCLUSIVE inter-state mode', () => {
+    const line = calculateLineTax({
+      unitPricePaise: 20000,
+      quantity: 2,
+      taxRateBps: 1200,
+      taxMode: 'EXCLUSIVE',
+      supplyType: 'INTER_STATE',
+    });
+
+    assert.equal(line.basePaise, 40000);
+    assert.equal(line.taxPaise, 4800);
+    assert.equal(line.igstPaise, 4800);
+    assert.equal(line.cgstPaise, 0);
+    assert.equal(line.sgstPaise, 0);
+    assert.equal(line.lineTotalPaise, 44800);
+  });
+
+  it('aggregates cart totals & slabs strictly with CASH or QR_ONLINE', () => {
+    const result = calculateCartTotals({
+      taxMode: 'INCLUSIVE',
+      paymentMode: 'QR_ONLINE',
+      cartDiscountPaise: 500,
+      items: [
+        {
+          productId: '11111111-1111-4111-8111-111111111111',
+          name: 'Basmati Rice 1kg',
+          sku: 'RICE-1KG',
+          hsnCode: '1006',
+          unitPricePaise: 12000,
+          quantity: 2,
+          taxRateBps: 500,
+        },
+        {
+          productId: '22222222-2222-4222-8222-222222222222',
+          name: 'Tata Tea Gold 250g',
+          sku: 'TEA-250G',
+          hsnCode: '0902',
+          unitPricePaise: 15000,
+          quantity: 1,
+          taxRateBps: 500,
+        },
+      ],
+    });
+
+    assert.equal(result.totalPaise, 38500);
+    assert.equal(result.discountPaise, 500);
+    assert.equal(result.gstSlabs.length, 1);
+    assert.equal(isValidHsnOrSac('100630'), true);
+  });
+});
+
+describe('invoice formatter, UPI URI & Zod schemas', () => {
+  it('formats terminal-prefixed invoice numbers and Indian FY', () => {
+    assert.equal(getIndianFiscalYearShort(new Date('2026-04-01T00:00:00Z')), '26');
+    assert.equal(getIndianFiscalYearShort(new Date('2027-01-15T00:00:00Z')), '26');
+    assert.equal(
+      formatInvoiceNumber({ terminalCode: 'W1', fiscalYearShort: '26', sequence: 1 }),
+      'W1-26-0001',
+    );
+    assert.equal(
+      formatInvoiceNumber({ terminalCode: 'M1', fiscalYearShort: '26', sequence: 42 }),
+      'M1-26-0042',
+    );
+  });
+
+  it('builds valid UPI URI from integer paise', () => {
+    const uri = buildUpiUri({
+      vpa: 'billix@upi',
+      payeeName: 'Billix Super Mart',
+      amountPaise: 38550,
+      invoiceNumber: 'W1-26-0001',
+    });
+    assert.ok(uri.startsWith('upi://pay?'));
+    const parsed = new URL(uri);
+    assert.equal(parsed.searchParams.get('pa'), 'billix@upi');
+    assert.equal(parsed.searchParams.get('am'), '385.50');
+    assert.equal(parsed.searchParams.get('cu'), 'INR');
+  });
+
+  it('rejects unsupported payment modes in createInvoiceSchema', () => {
+    const invalid = createInvoiceSchema.safeParse({
+      storeId: '11111111-1111-4111-8111-111111111111',
+      terminalId: '22222222-2222-4222-8222-222222222222',
+      idempotencyKey: 'idem-key-123456',
+      paymentMode: 'SPLIT',
+      items: [
+        {
+          productId: '33333333-3333-4333-8333-333333333333',
+          quantity: 1,
+        },
+      ],
+    });
+    assert.equal(invalid.success, false);
+  });
+});
