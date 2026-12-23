@@ -1,0 +1,25 @@
+{
+  "name": "billix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bill-X / Billix offline-first retail POS & multi-billing monorepo",
+  "workspaces": [
+    "packages/shared",
+    "backend",
+    "web"
+  ],
+  "scripts": {
+    "build": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run build --workspaces --if-present',{stdio:'inherit'})}\"",
+    "typecheck": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run typecheck --workspaces --if-present',{stdio:'inherit'})}\"",
+    "test": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run test --workspaces --if-present',{stdio:'inherit'})}\"",
+    "dev:backend": "npm run dev --workspace=@billix/backend",
+    "dev:web": "npm run dev --workspace=@billix/web",
+    "db:generate": "npm run db:generate --workspace=@billix/backend",
+    "db:push": "npm run db:push --workspace=@billix/backend",
+    "db:seed": "npm run db:seed --workspace=@billix/backend"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
