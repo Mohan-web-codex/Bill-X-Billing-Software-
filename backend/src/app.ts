@@ -7,6 +7,7 @@ import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
 import { healthRouter } from './routes/health';
+import { realtimeRouter } from './routes/realtime';
 import { storageRouter } from './routes/storage';
 
 export function createApp() {
@@ -23,6 +24,7 @@ export function createApp() {
 
   app.use('/api', healthRouter);
   app.use('/api/storage', storageRouter);
+  app.use('/api/realtime', realtimeRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
