@@ -6,6 +6,8 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit && tsc --noEmit --target ES2022 --module CommonJS --moduleResolution Node --esModuleInterop --strict --skipLibCheck prisma/seed.ts",
+    "test": "vitest run src/__tests__/security.auth.test.ts src/__tests__/pos.billing.test.ts",
+    "test:integration": "vitest run src/__tests__/neon.integration.test.ts",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "db:generate": "prisma generate",
@@ -38,9 +40,12 @@
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.9",
     "@types/node": "^22.13.10",
+    "@types/supertest": "^7.2.1",
     "prisma": "^6.5.0",
+    "supertest": "^7.3.2",
     "tsx": "^4.19.3",
-    "typescript": "^5.8.2"
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

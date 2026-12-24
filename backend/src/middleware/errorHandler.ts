@@ -38,11 +38,16 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof ZodError) {
+  if (
+    err instanceof ZodError ||
+    (err instanceof Error &&
+      err.name === 'ZodError' &&
+      typeof (err as ZodError).flatten === 'function')
+  ) {
     res.status(400).json({
       error: 'VALIDATION_ERROR',
       message: 'Request validation failed',
-      details: err.flatten(),
+      details: (err as ZodError).flatten(),
     });
     return;
   }

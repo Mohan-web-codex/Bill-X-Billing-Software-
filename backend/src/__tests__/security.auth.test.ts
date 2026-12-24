@@ -1,0 +1,255 @@
+import argon2 from 'argon2';
+import request from 'supertest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserRole } from '@prisma/client';
+
+const STORE_ID = '11111111-1111-4111-8111-111111111111';
+const OTHER_STORE_ID = '99999999-9999-4999-8999-999999999999';
+const OWNER_ID = '22222222-2222-4222-8222-222222222222';
+const CASHIER_ID = '33333333-3333-4333-8333-333333333333';
+
+let ownerPinHash = '';
+const profilesByAuthId = new Map<string, Record<string, unknown>>();
+const profilesByEmail = new Map<string, Record<string, unknown>>();
+
+vi.mock('../lib/prisma', () => {
+  const prismaMock = {
+    $queryRaw: vi.fn(async () => [{ '?column?': 1 }]),
+    userProfile: {
+      findUnique: vi.fn(async ({ where }: { where: { authUserId?: string; email?: string } }) => {
+        if (where.authUserId) return profilesByAuthId.get(where.authUserId) ?? null;
+        if (where.email) return profilesByEmail.get(where.email) ?? null;
+        return null;
+      }),
+      findMany: vi.fn(async ({ where }: { where: { storeId?: string; role?: unknown } }) => {
+        return Array.from(profilesByAuthId.values()).filter(
+          (p) => p.storeId === where.storeId && (p.role === 'OWNER' || p.role === 'MANAGER'),
+        );
+      }),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const record: Record<string, unknown> = {
+          id: '44444444-4444-4444-8444-444444444444',
+          ...data,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        profilesByAuthId.set(String(record.authUserId), record);
+        profilesByEmail.set(String(record.email), record);
+        return record;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        for (const p of profilesByAuthId.values()) {
+          if (p.id === where.id) {
+            Object.assign(p, data, { updatedAt: new Date() });
+            return p;
+          }
+        }
+        return null;
+      }),
+    },
+    store: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === STORE_ID
+          ? {
+              id: STORE_ID,
+              name: 'Test Store',
+              address: '100 MG Road, Chennai',
+              phone: '+919876543210',
+              upiVpa: 'test@upi',
+              taxMode: 'INCLUSIVE',
+              settings: null,
+              terminals: [],
+            }
+          : null,
+      ),
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        name: 'Test Store',
+        address: '100 MG Road, Chennai',
+        phone: '+919876543210',
+        upiVpa: 'test@upi',
+        taxMode: 'INCLUSIVE',
+        settings: null,
+        terminals: [],
+      })),
+    },
+    category: {
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: '55555555-5555-4555-8555-555555555555',
+        ...data,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    },
+  };
+  return { prisma: prismaMock };
+});
+
+import { createApp } from '../app';
+import { setTestTokenVerifier } from '../middleware/auth';
+import { assertStoreOwnedKey, validateAndBuildObjectKey } from '../lib/storage';
+import { sanitizeCsvCell, sanitizeText } from '../utils/sanitize';
+
+describe('Security, Auth, Zod Injection Defense & RBAC', () => {
+  const app = createApp();
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'test';
+    ownerPinHash = await argon2.hash('2580', { type: argon2.argon2id });
+    setTestTokenVerifier(async (token: string) => {
+      if (token === 'owner-token') {
+        return { sub: 'auth-owner-1', email: 'owner@test.local', name: 'Owner' };
+      }
+      if (token === 'cashier-token') {
+        return { sub: 'auth-cashier-1', email: 'cashier@test.local', name: 'Cashier' };
+      }
+      throw new Error('Invalid token');
+    });
+  });
+
+  beforeEach(() => {
+    profilesByAuthId.clear();
+    profilesByEmail.clear();
+
+    const owner = {
+      id: OWNER_ID,
+      authUserId: 'auth-owner-1',
+      email: 'owner@test.local',
+      name: 'Owner',
+      role: UserRole.OWNER,
+      storeId: STORE_ID,
+      managerPinHash: ownerPinHash,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const cashier = {
+      id: CASHIER_ID,
+      authUserId: 'auth-cashier-1',
+      email: 'cashier@test.local',
+      name: 'Cashier',
+      role: UserRole.CASHIER,
+      storeId: STORE_ID,
+      managerPinHash: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    profilesByAuthId.set(owner.authUserId, owner);
+    profilesByEmail.set(owner.email, owner);
+    profilesByAuthId.set(cashier.authUserId, cashier);
+    profilesByEmail.set(cashier.email, cashier);
+  });
+
+  it('rejects missing or invalid Bearer tokens with 401 and sets Helmet security headers', async () => {
+    const resMissing = await request(app).get('/api/auth/me');
+    expect(resMissing.status).toBe(401);
+    expect(resMissing.headers['x-content-type-options']).toBe('nosniff');
+    expect(resMissing.headers['x-powered-by']).toBeUndefined();
+
+    const resInvalid = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer tampered.jwt.value');
+    expect(resInvalid.status).toBe(401);
+  });
+
+  it('blocks disallowed CORS origins', async () => {
+    const res = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://evil-attacker.example.com');
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('CORS_FORBIDDEN');
+  });
+
+  it('enforces RBAC: cashier cannot create staff, categories, or presigned uploads', async () => {
+    const staffRes = await request(app)
+      .post('/api/staff')
+      .set('Authorization', 'Bearer cashier-token')
+      .send({ email: 'new@test.local', name: 'New Staff', role: 'CASHIER' });
+    expect(staffRes.status).toBe(403);
+
+    const catRes = await request(app)
+      .post('/api/categories')
+      .set('Authorization', 'Bearer cashier-token')
+      .send({ storeId: STORE_ID, name: 'Beverages' });
+    expect(catRes.status).toBe(403);
+
+    const uploadRes = await request(app)
+      .post('/api/storage/presign-upload')
+      .set('Authorization', 'Bearer cashier-token')
+      .send({ folder: 'logos', contentType: 'image/png', sizeBytes: 1024 });
+    expect(uploadRes.status).toBe(403);
+  });
+
+  it('blocks cross-store access in requireStore', async () => {
+    const res = await request(app)
+      .post('/api/categories')
+      .set('Authorization', 'Bearer owner-token')
+      .send({ storeId: OTHER_STORE_ID, name: 'Hijacked Category' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('FORBIDDEN_STORE_ACCESS');
+  });
+
+  it('rejects malformed UUIDs, SQLi/XSS payloads, and invalid UPI VPAs via Zod', async () => {
+    const badStore = await request(app)
+      .post('/api/store/onboarding')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        name: 'Store',
+        address: 'Valid Address 12345',
+        phone: '+919876543210',
+        upiVpa: "bad'; DROP TABLE \"Invoice\";--",
+      });
+    expect(badStore.status).toBe(400);
+    expect(badStore.body.error).toBe('VALIDATION_ERROR');
+
+    const badInvoice = await request(app)
+      .post('/api/invoices')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        storeId: STORE_ID,
+        terminalId: "1' OR '1'='1",
+        idempotencyKey: 'key-12345678',
+        paymentMode: 'SPLIT',
+        items: [],
+      });
+    expect(badInvoice.status).toBe(400);
+  });
+
+  it('verifies Manager PIN with Argon2 and rejects wrong PINs', async () => {
+    const validRes = await request(app)
+      .post('/api/auth/verify-pin')
+      .set('Authorization', 'Bearer owner-token')
+      .send({ pin: '2580' });
+    expect(validRes.status).toBe(200);
+    expect(validRes.body.verified).toBe(true);
+
+    const invalidRes = await request(app)
+      .post('/api/auth/verify-pin')
+      .set('Authorization', 'Bearer owner-token')
+      .send({ pin: '9999' });
+    expect(invalidRes.status).toBe(403);
+    expect(invalidRes.body.error).toBe('INVALID_MANAGER_PIN');
+  });
+
+  it('sanitizes HTML/control characters and CSV spreadsheet formula injection', () => {
+    expect(sanitizeText('<script>alert(1)</script>Basmati Rice\u0000')).toBe('alert(1)Basmati Rice');
+    expect(sanitizeCsvCell('=CMD|"/C calc"!A0')).toBe('"\'=CMD|""/C calc""!A0"');
+    expect(sanitizeCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+  });
+
+  it('enforces server-generated S3 keys, MIME/size bounds, and prevents cross-store key traversal', () => {
+    const key = validateAndBuildObjectKey(STORE_ID, 'logos', 'image/png', 1024);
+    expect(key).toMatch(new RegExp(`^stores/${STORE_ID}/logos/[0-9a-f-]+\\.png$`));
+
+    expect(() => validateAndBuildObjectKey(STORE_ID, 'logos', 'text/html', 1024)).toThrow();
+    expect(() =>
+      validateAndBuildObjectKey(STORE_ID, 'logos', 'image/png', 10 * 1024 * 1024),
+    ).toThrow();
+    expect(() => assertStoreOwnedKey(STORE_ID, `stores/${OTHER_STORE_ID}/logos/abc.png`)).toThrow();
+    expect(() =>
+      assertStoreOwnedKey(STORE_ID, `stores/${STORE_ID}/logos/../../secret.json`),
+    ).toThrow();
+  });
+});
