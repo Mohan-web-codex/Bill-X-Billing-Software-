@@ -12,3 +12,5 @@ export * from './schemas/invoice';
 export * from './schemas/shift';
 export * from './schemas/customer';
 export * from './schemas/settings';
+export * from './schemas/analytics';
+export * from './schemas/sync';

@@ -39,3 +39,13 @@ export const indianPhoneSchema = z
   .string()
   .trim()
   .regex(/^(\+91)?[6-9]\d{9}$/, 'Invalid Indian mobile number');
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  search: z.string().trim().max(120).optional(),
+});
+
+export const idParamSchema = z.object({
+  id: uuidSchema,
+});
