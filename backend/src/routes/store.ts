@@ -1,0 +1,194 @@
+import { Router } from 'express';
+import { TaxMode, TerminalType, UserRole } from '@prisma/client';
+import { storeOnboardingSchema, storeUpdateSchema, terminalRegisterSchema } from '@billix/shared';
+import { prisma } from '../lib/prisma';
+import { requireAuth, requireRole, requireStore } from '../middleware/auth';
+import { validateRequest } from '../middleware/validate';
+import { sanitizeOptionalText, sanitizeText } from '../utils/sanitize';
+import { formatStoreSettings } from './settings';
+
+export const storeRouter = Router();
+
+storeRouter.use(requireAuth);
+
+storeRouter.post(
+  '/onboarding',
+  validateRequest({ body: storeOnboardingSchema }),
+  async (req, res, next) => {
+    try {
+      const profile = req.auth!.userProfile;
+      const body = req.body as {
+        name: string;
+        address: string;
+        phone: string;
+        gstin?: string | null;
+        upiVpa: string;
+        logoUrl?: string | null;
+        currency: 'INR';
+        taxMode: 'INCLUSIVE' | 'EXCLUSIVE';
+        defaultTerminalPrefix: string;
+      };
+
+      const cleanName = sanitizeText(body.name, 120);
+      const cleanAddress = sanitizeText(body.address, 300);
+      const cleanPhone = sanitizeText(body.phone, 20);
+      const cleanGstin = sanitizeOptionalText(body.gstin ?? null, 15);
+      const cleanUpiVpa = sanitizeText(body.upiVpa, 120);
+      const cleanLogoUrl = sanitizeOptionalText(body.logoUrl ?? null, 500);
+
+      const result = await prisma.$transaction(async (tx) => {
+        const store = profile.storeId
+          ? await tx.store.update({
+              where: { id: profile.storeId },
+              data: {
+                name: cleanName,
+                address: cleanAddress,
+                phone: cleanPhone,
+                gstin: cleanGstin,
+                upiVpa: cleanUpiVpa,
+                logoUrl: cleanLogoUrl,
+                currency: body.currency,
+                taxMode: body.taxMode as TaxMode,
+                defaultTerminalPrefix: body.defaultTerminalPrefix,
+                onboardingCompleted: true,
+              },
+            })
+          : await tx.store.create({
+              data: {
+                ownerId: profile.id,
+                name: cleanName,
+                address: cleanAddress,
+                phone: cleanPhone,
+                gstin: cleanGstin,
+                upiVpa: cleanUpiVpa,
+                logoUrl: cleanLogoUrl,
+                currency: body.currency,
+                taxMode: body.taxMode as TaxMode,
+                defaultTerminalPrefix: body.defaultTerminalPrefix,
+                onboardingCompleted: true,
+              },
+            });
+
+        if (!profile.storeId) {
+          await tx.userProfile.update({
+            where: { id: profile.id },
+            data: { storeId: store.id },
+          });
+        }
+
+        const terminal = await tx.terminal.upsert({
+          where: { storeId_code: { storeId: store.id, code: 'W1' } },
+          update: {},
+          create: {
+            storeId: store.id,
+            code: 'W1',
+            type: TerminalType.WEB,
+          },
+        });
+
+        const settings = await tx.storeSettings.upsert({
+          where: { storeId: store.id },
+          update: {},
+          create: {
+            storeId: store.id,
+            billHeaderText: cleanName.toUpperCase(),
+            billFooterText: 'Thank you for shopping with us!',
+          },
+        });
+
+        return { store, terminal, settings };
+      });
+
+      res.status(200).json({
+        store: result.store,
+        terminal: result.terminal,
+        settings: formatStoreSettings(result.settings),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+storeRouter.get('/', requireStore, async (req, res, next) => {
+  try {
+    const storeId = req.auth!.userProfile.storeId!;
+    const store = await prisma.store.findUniqueOrThrow({
+      where: { id: storeId },
+      include: {
+        settings: true,
+        terminals: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    res.status(200).json({
+      store,
+      terminals: store.terminals,
+      settings: store.settings ? formatStoreSettings(store.settings) : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+storeRouter.patch(
+  '/',
+  requireStore,
+  requireRole(UserRole.OWNER, UserRole.MANAGER),
+  validateRequest({ body: storeUpdateSchema }),
+  async (req, res, next) => {
+    try {
+      const storeId = req.auth!.userProfile.storeId!;
+      const body = req.body as Partial<{
+        name: string;
+        address: string;
+        phone: string;
+        gstin: string | null;
+        upiVpa: string;
+        logoUrl: string | null;
+        taxMode: 'INCLUSIVE' | 'EXCLUSIVE';
+        defaultTerminalPrefix: string;
+      }>;
+
+      const updated = await prisma.store.update({
+        where: { id: storeId },
+        data: {
+          ...(body.name !== undefined ? { name: sanitizeText(body.name, 120) } : {}),
+          ...(body.address !== undefined ? { address: sanitizeText(body.address, 300) } : {}),
+          ...(body.phone !== undefined ? { phone: sanitizeText(body.phone, 20) } : {}),
+          ...(body.gstin !== undefined ? { gstin: sanitizeOptionalText(body.gstin, 15) } : {}),
+          ...(body.upiVpa !== undefined ? { upiVpa: sanitizeText(body.upiVpa, 120) } : {}),
+          ...(body.logoUrl !== undefined ? { logoUrl: sanitizeOptionalText(body.logoUrl, 500) } : {}),
+          ...(body.taxMode !== undefined ? { taxMode: body.taxMode as TaxMode } : {}),
+          ...(body.defaultTerminalPrefix !== undefined
+            ? { defaultTerminalPrefix: body.defaultTerminalPrefix }
+            : {}),
+        },
+      });
+
+      res.status(200).json({ store: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+storeRouter.post(
+  '/terminals',
+  requireStore,
+  requireRole(UserRole.OWNER, UserRole.MANAGER),
+  validateRequest({ body: terminalRegisterSchema }),
+  async (req, res, next) => {
+    try {
+      const storeId = req.auth!.userProfile.storeId!;
+      const { code, type } = req.body as { code: string; type: TerminalType };
+      const terminal = await prisma.terminal.upsert({
+        where: { storeId_code: { storeId, code } },
+        update: { type },
+        create: { storeId, code, type },
+      });
+      res.status(200).json({ terminal });
+    } catch (err) {
+      next(err);
+    }
+  },
+);

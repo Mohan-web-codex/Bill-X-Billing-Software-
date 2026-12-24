@@ -9,8 +9,10 @@ import { apiRateLimiter } from './middleware/rateLimit';
 import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { realtimeRouter } from './routes/realtime';
+import { settingsRouter } from './routes/settings';
 import { staffRouter } from './routes/staff';
 import { storageRouter } from './routes/storage';
+import { storeRouter } from './routes/store';
 
 export function createApp() {
   const app = express();
@@ -19,7 +21,7 @@ export function createApp() {
   app.use(helmet());
   app.use(createCorsMiddleware());
   app.use(cookieParser());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false }));
   app.use(pinoHttp({ logger }));
   app.use('/api', apiRateLimiter);
@@ -27,6 +29,8 @@ export function createApp() {
   app.use('/api', healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/staff', staffRouter);
+  app.use('/api/store', storeRouter);
+  app.use('/api/settings', settingsRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
