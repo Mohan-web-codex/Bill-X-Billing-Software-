@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
 import { authRouter } from './routes/auth';
 import { categoriesRouter } from './routes/categories';
+import { customersRouter } from './routes/customers';
 import { healthRouter } from './routes/health';
 import { heldCartsRouter } from './routes/heldCarts';
 import { inventoryRouter } from './routes/inventory';
@@ -15,6 +16,7 @@ import { invoicesRouter } from './routes/invoices';
 import { productsRouter } from './routes/products';
 import { realtimeRouter } from './routes/realtime';
 import { settingsRouter } from './routes/settings';
+import { shiftsRouter } from './routes/shifts';
 import { staffRouter } from './routes/staff';
 import { storageRouter } from './routes/storage';
 import { storeRouter } from './routes/store';
@@ -41,6 +43,8 @@ export function createApp() {
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/invoices', invoicesRouter);
   app.use('/api/held-carts', heldCartsRouter);
+  app.use('/api/shifts', shiftsRouter);
+  app.use('/api/customers', customersRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
