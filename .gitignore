@@ -10,6 +10,8 @@ backend/.env
 web/.env.local
 !.env.example
 !**/.env.example
+.neon
+.neon/
 
 # Build outputs
 .next/
