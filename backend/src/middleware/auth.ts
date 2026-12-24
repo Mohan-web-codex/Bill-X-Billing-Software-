@@ -1,0 +1,228 @@
+import argon2 from 'argon2';
+import type { NextFunction, Request, Response } from 'express';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import { UserRole, type UserProfile } from '@prisma/client';
+import { getEnv } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { AppError } from './errorHandler';
+
+export interface AuthContext {
+  authUserId: string;
+  userProfile: UserProfile;
+  tokenPayload: JWTPayload;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: AuthContext;
+    }
+  }
+}
+
+let cachedJwksUrl: string | null = null;
+let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+function getJwks(): ReturnType<typeof createRemoteJWKSet> {
+  const jwksUrl = getEnv().NEON_AUTH_JWKS_URL;
+  if (!jwksUrl) {
+    throw new AppError(503, 'AUTH_NOT_CONFIGURED', 'NEON_AUTH_JWKS_URL is not configured');
+  }
+  if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
+    cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+    cachedJwksUrl = jwksUrl;
+  }
+  return cachedJwks;
+}
+
+export function resetJwksCache(): void {
+  cachedJwks = null;
+  cachedJwksUrl = null;
+}
+
+export type TokenVerifierFn = (token: string) => Promise<JWTPayload>;
+
+let customTokenVerifier: TokenVerifierFn | null = null;
+
+/** Allows unit/integration tests to override JWKS network calls safely in test mode. */
+export function setTestTokenVerifier(verifier: TokenVerifierFn | null): void {
+  if (getEnv().NODE_ENV !== 'test' && verifier !== null) {
+    throw new Error('Test token verifier may only be set in NODE_ENV=test');
+  }
+  customTokenVerifier = verifier;
+}
+
+export async function verifyAccessToken(token: string): Promise<JWTPayload> {
+  if (customTokenVerifier && getEnv().NODE_ENV === 'test') {
+    return customTokenVerifier(token);
+  }
+  const jwks = getJwks();
+  const { payload } = await jwtVerify(token, jwks, {
+    clockTolerance: 30,
+  });
+  return payload;
+}
+
+function extractBearerToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    if (token.length > 0) return token;
+  }
+  const cookieToken = req.cookies?.billix_access_token;
+  if (typeof cookieToken === 'string' && cookieToken.trim().length > 0) {
+    return cookieToken.trim();
+  }
+  return null;
+}
+
+async function resolveOrProvisionUserProfile(payload: JWTPayload): Promise<UserProfile> {
+  const authUserId = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  if (!authUserId) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Invalid authentication token');
+  }
+
+  const existingByAuthId = await prisma.userProfile.findUnique({
+    where: { authUserId },
+  });
+  if (existingByAuthId) {
+    return existingByAuthId;
+  }
+
+  const rawEmail = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!rawEmail) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authenticated profile is missing email claim');
+  }
+
+  const existingByEmail = await prisma.userProfile.findUnique({
+    where: { email: rawEmail },
+  });
+  if (existingByEmail) {
+    // Link existing pre-created staff/seed profile on first Better Auth login
+    return prisma.userProfile.update({
+      where: { id: existingByEmail.id },
+      data: { authUserId },
+    });
+  }
+
+  const displayName =
+    typeof payload.name === 'string' && payload.name.trim().length >= 2
+      ? payload.name.trim().slice(0, 100)
+      : rawEmail.split('@')[0]?.slice(0, 100) || 'Store Owner';
+
+  return prisma.userProfile.create({
+    data: {
+      authUserId,
+      email: rawEmail,
+      name: displayName,
+      role: UserRole.OWNER,
+    },
+  });
+}
+
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    const token = extractBearerToken(req);
+    if (!token) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+    }
+
+    let payload: JWTPayload;
+    try {
+      payload = await verifyAccessToken(token);
+    } catch {
+      throw new AppError(401, 'UNAUTHORIZED', 'Invalid or expired authentication token');
+    }
+
+    const userProfile = await resolveOrProvisionUserProfile(payload);
+    req.auth = {
+      authUserId: userProfile.authUserId,
+      userProfile,
+      tokenPayload: payload,
+    };
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export function requireStore(req: Request, _res: Response, next: NextFunction): void {
+  const auth = req.auth;
+  if (!auth) {
+    next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
+    return;
+  }
+
+  const profileStoreId = auth.userProfile.storeId;
+  if (!profileStoreId) {
+    next(new AppError(403, 'STORE_ONBOARDING_REQUIRED', 'Complete store onboarding first'));
+    return;
+  }
+
+  const requestedStoreId =
+    (typeof req.params?.storeId === 'string' && req.params.storeId) ||
+    (typeof req.query?.storeId === 'string' && req.query.storeId) ||
+    (typeof req.body?.storeId === 'string' && req.body.storeId) ||
+    null;
+
+  if (requestedStoreId && requestedStoreId !== profileStoreId) {
+    next(new AppError(403, 'FORBIDDEN_STORE_ACCESS', 'Access to this store is forbidden'));
+    return;
+  }
+
+  next();
+}
+
+export function requireRole(...roles: UserRole[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const auth = req.auth;
+    if (!auth) {
+      next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
+      return;
+    }
+    if (!roles.includes(auth.userProfile.role)) {
+      next(new AppError(403, 'FORBIDDEN', 'Insufficient role permissions'));
+      return;
+    }
+    next();
+  };
+}
+
+/**
+ * Verifies a 4–6 digit Manager/Owner PIN using Argon2 against authorized profiles in the store.
+ * Returns the approving UserProfile so audit records (CreditNote, Void, Ledger) trace who authorized it.
+ */
+export async function verifyManagerPin(
+  storeId: string,
+  pin: string,
+  actorProfile?: UserProfile,
+): Promise<UserProfile> {
+  if (
+    actorProfile &&
+    actorProfile.storeId === storeId &&
+    (actorProfile.role === UserRole.OWNER || actorProfile.role === UserRole.MANAGER) &&
+    actorProfile.managerPinHash
+  ) {
+    const actorMatches = await argon2.verify(actorProfile.managerPinHash, pin);
+    if (actorMatches) {
+      return actorProfile;
+    }
+  }
+
+  const managers = await prisma.userProfile.findMany({
+    where: {
+      storeId,
+      role: { in: [UserRole.OWNER, UserRole.MANAGER] },
+      managerPinHash: { not: null },
+    },
+  });
+
+  for (const manager of managers) {
+    if (!manager.managerPinHash) continue;
+    if (await argon2.verify(manager.managerPinHash, pin)) {
+      return manager;
+    }
+  }
+
+  throw new AppError(403, 'INVALID_MANAGER_PIN', 'Invalid Manager PIN');
+}

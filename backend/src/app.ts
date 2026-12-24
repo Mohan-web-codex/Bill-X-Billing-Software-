@@ -7,6 +7,7 @@ import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
 import { healthRouter } from './routes/health';
+import { storageRouter } from './routes/storage';
 
 export function createApp() {
   const app = express();
@@ -21,6 +22,7 @@ export function createApp() {
   app.use('/api', apiRateLimiter);
 
   app.use('/api', healthRouter);
+  app.use('/api/storage', storageRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
