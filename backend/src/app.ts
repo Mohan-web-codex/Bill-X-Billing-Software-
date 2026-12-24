@@ -9,7 +9,9 @@ import { apiRateLimiter } from './middleware/rateLimit';
 import { authRouter } from './routes/auth';
 import { categoriesRouter } from './routes/categories';
 import { healthRouter } from './routes/health';
+import { heldCartsRouter } from './routes/heldCarts';
 import { inventoryRouter } from './routes/inventory';
+import { invoicesRouter } from './routes/invoices';
 import { productsRouter } from './routes/products';
 import { realtimeRouter } from './routes/realtime';
 import { settingsRouter } from './routes/settings';
@@ -37,6 +39,8 @@ export function createApp() {
   app.use('/api/categories', categoriesRouter);
   app.use('/api/products', productsRouter);
   app.use('/api/inventory', inventoryRouter);
+  app.use('/api/invoices', invoicesRouter);
+  app.use('/api/held-carts', heldCartsRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
