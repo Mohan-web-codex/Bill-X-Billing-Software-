@@ -6,8 +6,10 @@ import { logger } from './config/logger';
 import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
+import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { realtimeRouter } from './routes/realtime';
+import { staffRouter } from './routes/staff';
 import { storageRouter } from './routes/storage';
 
 export function createApp() {
@@ -23,6 +25,8 @@ export function createApp() {
   app.use('/api', apiRateLimiter);
 
   app.use('/api', healthRouter);
+  app.use('/api/auth', authRouter);
+  app.use('/api/staff', staffRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
