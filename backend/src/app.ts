@@ -7,7 +7,10 @@ import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
 import { authRouter } from './routes/auth';
+import { categoriesRouter } from './routes/categories';
 import { healthRouter } from './routes/health';
+import { inventoryRouter } from './routes/inventory';
+import { productsRouter } from './routes/products';
 import { realtimeRouter } from './routes/realtime';
 import { settingsRouter } from './routes/settings';
 import { staffRouter } from './routes/staff';
@@ -31,6 +34,9 @@ export function createApp() {
   app.use('/api/staff', staffRouter);
   app.use('/api/store', storeRouter);
   app.use('/api/settings', settingsRouter);
+  app.use('/api/categories', categoriesRouter);
+  app.use('/api/products', productsRouter);
+  app.use('/api/inventory', inventoryRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
