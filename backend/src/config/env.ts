@@ -10,15 +10,20 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url().optional(),
   DIRECT_URL: z.string().url().optional(),
   NEON_AUTH_URL: z.string().url().optional(),
+  NEON_AUTH_BASE_URL: z.string().url().optional(),
   NEON_AUTH_JWKS_URL: z.string().url().optional(),
   AWS_ENDPOINT_URL_S3: z.string().url().optional(),
   AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
   AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   AWS_REGION: z.string().min(1).default('ap-southeast-1'),
   S3_BUCKET_NAME: z.string().min(1).default('uploads'),
+  NEON_REALTIME_URL: z.string().min(1).optional(),
+  NEON_REALTIME_SECRET: z.string().min(1).optional(),
 });
 
-export type AppEnv = z.infer<typeof envSchema>;
+export type AppEnv = z.infer<typeof envSchema> & {
+  NEON_AUTH_URL: string | undefined;
+};
 
 let cachedEnv: AppEnv | null = null;
 
@@ -29,8 +34,17 @@ export function getEnv(): AppEnv {
     const formatted = parsed.error.flatten().fieldErrors;
     throw new Error(`Invalid environment configuration: ${JSON.stringify(formatted)}`);
   }
-  cachedEnv = parsed.data;
+  const resolvedAuthUrl = parsed.data.NEON_AUTH_URL ?? parsed.data.NEON_AUTH_BASE_URL;
+  cachedEnv = {
+    ...parsed.data,
+    NEON_AUTH_URL: resolvedAuthUrl,
+    NEON_AUTH_BASE_URL: parsed.data.NEON_AUTH_BASE_URL ?? resolvedAuthUrl,
+  };
   return cachedEnv;
+}
+
+export function resetEnvCache(): void {
+  cachedEnv = null;
 }
 
 export function getAllowedOrigins(): string[] {
