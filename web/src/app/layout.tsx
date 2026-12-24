@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Toaster } from '@/components/ui/sonner';
+import { I18nProvider } from '@/lib/i18n';
 import './globals.css';
 
 const inter = Inter({
@@ -26,9 +27,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
-        {children}
-        <Toaster richColors position="top-right" />
+      <body className="min-h-screen bg-[#f6f7f9] font-sans text-slate-900 antialiased">
+        <I18nProvider>
+          {children}
+          <Toaster richColors position="top-right" />
+        </I18nProvider>
       </body>
     </html>
   );
