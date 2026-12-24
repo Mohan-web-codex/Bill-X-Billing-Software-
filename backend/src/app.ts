@@ -6,6 +6,7 @@ import { logger } from './config/logger';
 import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
+import { analyticsRouter } from './routes/analytics';
 import { authRouter } from './routes/auth';
 import { categoriesRouter } from './routes/categories';
 import { customersRouter } from './routes/customers';
@@ -20,6 +21,7 @@ import { shiftsRouter } from './routes/shifts';
 import { staffRouter } from './routes/staff';
 import { storageRouter } from './routes/storage';
 import { storeRouter } from './routes/store';
+import { syncRouter } from './routes/sync';
 
 export function createApp() {
   const app = express();
@@ -45,6 +47,8 @@ export function createApp() {
   app.use('/api/held-carts', heldCartsRouter);
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/customers', customersRouter);
+  app.use('/api/analytics', analyticsRouter);
+  app.use('/api/sync', syncRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 
