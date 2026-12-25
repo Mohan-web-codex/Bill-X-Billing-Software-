@@ -107,6 +107,7 @@ export default function SettingsPage() {
   >([]);
 
   const [saving, setSaving] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
   const canManage = user?.role === 'OWNER' || user?.role === 'MANAGER';
 
   useEffect(() => {
@@ -293,7 +294,7 @@ export default function SettingsPage() {
 
   async function handleSetMyPin(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    setSavingPin(true);
     try {
       await authApi.setPin(myPin);
       setMyPin('');
@@ -301,7 +302,7 @@ export default function SettingsPage() {
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to update Manager PIN');
     } finally {
-      setSaving(false);
+      setSavingPin(false);
     }
   }
 
@@ -653,7 +654,7 @@ export default function SettingsPage() {
                     value={myPin}
                     onChange={(e) => setMyPin(e.target.value)}
                   />
-                  <Button type="submit" disabled={saving || isStandalone} className="w-full rounded-xl bg-[#222026]">
+                  <Button type="submit" disabled={savingPin || isStandalone} className="w-full rounded-xl bg-[#222026]">
                     <KeyRound className="mr-2 h-4 w-4" /> Update Manager PIN
                   </Button>
                 </form>

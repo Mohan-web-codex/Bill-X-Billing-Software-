@@ -11,6 +11,7 @@
   "scripts": {
     "build": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run build --workspaces --if-present',{stdio:'inherit'})}\"",
     "typecheck": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run typecheck --workspaces --if-present',{stdio:'inherit'})}\"",
+    "lint": "npm run lint --workspace=@billix/web",
     "test": "node -e \"const fs=require('fs'),{execSync}=require('child_process');const dirs=['packages/shared','backend','web'].filter(d=>fs.existsSync(d+'/package.json'));if(dirs.length){execSync('npm run test --workspaces --if-present',{stdio:'inherit'})}\"",
     "dev:backend": "npm run dev --workspace=@billix/backend",
     "dev:web": "npm run dev --workspace=@billix/web",

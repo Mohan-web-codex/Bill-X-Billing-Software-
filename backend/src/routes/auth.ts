@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import argon2 from 'argon2';
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
@@ -80,6 +82,52 @@ async function createRecoveryCodesForUser(userProfileId: string): Promise<string
   return plainCodes;
 }
 
+function sendJsonRequest(
+  targetUrl: string,
+  options: { method: string; headers: Record<string, string>; body?: string; timeoutMs: number },
+): Promise<{ status: number; data: Record<string, unknown>; cookies: string[] }> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(targetUrl);
+    const transport = parsed.protocol === 'http:' ? http : https;
+    const req = transport.request(
+      parsed,
+      {
+        method: options.method,
+        headers: options.headers,
+        timeout: options.timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          let data: Record<string, unknown> = {};
+          try {
+            data = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          } catch {
+            data = {};
+          }
+          const setCookieHeader = res.headers['set-cookie'];
+          const cookies = Array.isArray(setCookieHeader)
+            ? setCookieHeader
+            : typeof setCookieHeader === 'string'
+              ? [setCookieHeader]
+              : [];
+          resolve({ status: res.statusCode ?? 500, data, cookies });
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`Auth upstream timeout after ${options.timeoutMs}ms`));
+    });
+    req.on('error', reject);
+    if (options.body !== undefined) {
+      req.write(options.body);
+    }
+    req.end();
+  });
+}
+
 async function callBetterAuth(
   path: string,
   options: { method?: string; body?: unknown; cookieHeader?: string; authorization?: string } = {},
@@ -91,12 +139,14 @@ async function callBetterAuth(
   const normalizedBase = baseUrl.replace(/\/$/, '');
   const origin = getAllowedOrigins()[0] ?? 'http://localhost:3000';
 
+  const bodyStr = options.body !== undefined ? JSON.stringify(options.body) : undefined;
   const headers: Record<string, string> = {
     Origin: origin,
     Accept: 'application/json',
   };
-  if (options.body !== undefined) {
+  if (bodyStr !== undefined) {
     headers['Content-Type'] = 'application/json';
+    headers['Content-Length'] = String(Buffer.byteLength(bodyStr));
   }
   if (options.cookieHeader) {
     headers['Cookie'] = options.cookieHeader;
@@ -105,22 +155,20 @@ async function callBetterAuth(
     headers['Authorization'] = options.authorization;
   }
 
-  const res = await fetch(`${normalizedBase}${path}`, {
-    method: options.method ?? 'POST',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-
-  const getSetCookie = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
-  const cookies = typeof getSetCookie === 'function' ? getSetCookie.call(res.headers) : [];
-  let data: Record<string, unknown> = {};
-  try {
-    data = (await res.json()) as Record<string, unknown>;
-  } catch {
-    data = {};
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await sendJsonRequest(`${normalizedBase}${path}`, {
+        method: options.method ?? 'POST',
+        headers,
+        body: bodyStr,
+        timeoutMs: 8000,
+      });
+    } catch (err) {
+      lastErr = err;
+    }
   }
-
-  return { status: res.status, data, cookies };
+  throw lastErr instanceof Error ? lastErr : new Error('Upstream auth request failed');
 }
 
 function buildCookieString(setCookies: string[]): string {

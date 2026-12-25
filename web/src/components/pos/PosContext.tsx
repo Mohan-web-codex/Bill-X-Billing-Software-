@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { UserProfileDTO } from '@billix/shared';
 import { toast } from 'sonner';
 import {
@@ -67,16 +67,24 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncTick, setSyncTick] = useState(0);
+  const storeIdRef = useRef<string | undefined>(undefined);
+  const initialLoadDoneRef = useRef(false);
+
+  useEffect(() => {
+    storeIdRef.current = store?.id;
+  }, [store?.id]);
 
   const refreshPendingCount = useCallback(async (targetStoreId?: string) => {
-    const sId = targetStoreId || store?.id;
+    const sId = targetStoreId || storeIdRef.current;
     if (!sId) return;
     const cnt = await getPendingSyncCount(sId);
     setPendingSyncCount(cnt);
-  }, [store?.id]);
+  }, []);
 
-  const loadSession = useCallback(async () => {
-    setLoading(true);
+  const loadSession = useCallback(async (silent = false) => {
+    if (!silent && !initialLoadDoneRef.current) {
+      setLoading(true);
+    }
     try {
       const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
       setIsOnline(online);
@@ -178,6 +186,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         router.replace('/login');
       }
     } finally {
+      initialLoadDoneRef.current = true;
       setLoading(false);
     }
   }, [refreshPendingCount, router, setAppLanguage, setBillLanguage]);
@@ -267,7 +276,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         syncing,
         syncTick,
         triggerSync,
-        refreshSession: loadSession,
+        refreshSession: () => loadSession(true),
         refreshPendingCount: () => refreshPendingCount(store?.id),
         logout,
       }}

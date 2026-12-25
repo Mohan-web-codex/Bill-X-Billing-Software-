@@ -143,6 +143,12 @@ function InventoryContent() {
     void loadData();
   }, [loadData, syncTick]);
 
+  useEffect(() => {
+    if (!formCategoryId && categories.length > 0) {
+      setFormCategoryId(categories[0].id);
+    }
+  }, [categories, formCategoryId]);
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
@@ -274,9 +280,9 @@ function InventoryContent() {
         });
       }
 
+      await loadData();
       toast.success(productDialog.editing ? 'Product updated' : 'Product added');
       setProductDialog({ open: false, editing: null });
-      await loadData();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to save product');
     } finally {
@@ -289,25 +295,32 @@ function InventoryContent() {
     if (!store?.id) return;
     setSubmitting(true);
     try {
+      const label = catName.trim();
       const threshold = catThreshold.trim() ? Number.parseInt(catThreshold, 10) : null;
       if (isStandalone) {
         await posDb.categories.put({
           id: crypto.randomUUID(),
           storeId: store.id,
-          name: catName.trim(),
+          name: label,
           lowStockThreshold: threshold,
         });
       } else {
-        await inventoryApi.createCategory({
+        const res = await inventoryApi.createCategory({
           storeId: store.id,
-          name: catName.trim(),
+          name: label,
           lowStockThreshold: threshold,
         });
+        await posDb.categories.put({
+          id: res.category.id,
+          storeId: store.id,
+          name: res.category.name,
+          lowStockThreshold: res.category.lowStockThreshold,
+        });
       }
-      toast.success(`Category "${catName}" created`);
+      await loadData();
       setCatName('');
       setCatDialogOpen(false);
-      await loadData();
+      toast.success(`Category "${label}" created`);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to create category');
     } finally {

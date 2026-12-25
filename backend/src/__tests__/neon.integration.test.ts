@@ -17,7 +17,7 @@ describe('Neon Postgres Live Integration (scoped cleanup)', () => {
   let createdStoreId: string | null = null;
   let createdProfileId: string | null = null;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     setTestTokenVerifier(async (token) => {
       if (token === 'live-int-token') {
@@ -25,6 +25,7 @@ describe('Neon Postgres Live Integration (scoped cleanup)', () => {
       }
       throw new Error('Unauthorized');
     });
+    await prisma.$connect();
   });
 
   afterAll(async () => {
