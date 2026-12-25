@@ -205,6 +205,7 @@ model Product {
   @@unique([storeId, sku])
   @@index([storeId, barcode])
   @@index([storeId, categoryId])
+  @@index([storeId, isActive, categoryId])
 }
 
 /// APPEND-ONLY inventory ledger. Never update or delete rows after creation.
@@ -227,6 +228,7 @@ model StockLedger {
   creator    UserProfile @relation(fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([storeId, productId, createdAt])
+  @@index([storeId, createdAt])
   @@index([refInvoiceId])
 }
 
@@ -259,6 +261,8 @@ model Invoice {
 
   @@unique([storeId, invoiceNumber])
   @@index([storeId, createdAt])
+  @@index([storeId, createdAt, status])
+  @@index([storeId, paymentMode, createdAt])
   @@index([storeId, customerId])
 }
 
@@ -309,6 +313,7 @@ model HeldCart {
   terminal Terminal @relation(fields: [terminalId], references: [id], onDelete: Cascade)
 
   @@index([storeId, terminalId])
+  @@index([storeId, updatedAt])
 }
 
 model Shift {
