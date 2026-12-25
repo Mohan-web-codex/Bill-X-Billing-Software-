@@ -9,47 +9,48 @@ import {
   Smartphone,
   WifiOff,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { LandingShowcase } from '@/components/landing/LandingShowcase';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
 const FEATURES = [
   {
     icon: WifiOff,
     title: 'Offline-First Web + Mobile Sync',
     description:
-      'Sub-10ms local IndexedDB catalog search via Dexie.js. Continue billing smoothly with zero internet—queued invoices sync automatically via idempotency keys.',
+      'Sub-10ms local IndexedDB catalog search via Dexie.js. Keep billing seamlessly without internet—queued bills sync automatically via idempotency keys.',
     accent: 'bg-indigo-50 text-[#344ABF]',
   },
   {
     icon: QrCode,
-    title: '1-Tap Cash & Dynamic UPI QR Checkout',
+    title: '1-Tap Cash & Dynamic UPI QR',
     description:
-      'Zero clutter: hit Cash for instant thermal 58mm/80mm print, or QR (Online) for an exact-amount UPI QR modal with Confirm & Print right below.',
+      'Zero split-payment clutter: tap Cash for instant 58mm/80mm print, or QR (Online) for an exact-amount UPI QR modal with Confirm & Print right below.',
     accent: 'bg-emerald-50 text-emerald-700',
   },
   {
     icon: DatabaseZap,
     title: 'Append-Only Ledger Inventory',
     description:
-      'Every purchase, sale, return, and void is recorded as an immutable StockLedger entry with row-locked checkout and two-tier low-stock alerts.',
+      'Every opening balance, purchase, sale, return, and void writes an immutable StockLedger entry with row-locked checkout and two-tier low-stock alerts.',
     accent: 'bg-purple-50 text-[#877FC1]',
   },
   {
     icon: BarChart3,
-    title: 'Month-Wise GST & PDF Analytics',
+    title: 'Month-Wise GST & PDF Reports',
     description:
-      'Track Monthly Sales, Gross Profit & Margin %, Cash vs QR split, Peak Hours, Dead Stock, and download complete board-ready PDF reports in one click.',
+      'Monitor Monthly Sales, Gross Profit & Margin %, Cash vs QR split, Peak Hours, Dead Stock, and export clean A4 PDF reports in one click.',
     accent: 'bg-slate-100 text-[#222026]',
   },
 ];
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-slate-900">
+    <div className="min-h-screen bg-[#F5F6FA] text-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#222026] text-white font-bold tracking-tight">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#222026] font-bold tracking-tight text-white">
               BX
             </div>
             <div>
@@ -58,8 +59,8 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <nav className="flex items-center gap-3">
-            <Button asChild variant="ghost" className="text-slate-700 hover:text-slate-900">
+          <nav className="flex items-center gap-2.5">
+            <Button asChild variant="ghost" className="rounded-xl text-slate-700 hover:text-slate-900">
               <Link href="/login">Sign In</Link>
             </Button>
             <Button
@@ -75,22 +76,22 @@ export default function LandingPage() {
       </header>
 
       <main>
-        <section className="mx-auto max-w-6xl px-6 pt-16 pb-14 lg:pt-24 lg:pb-20">
+        <section className="mx-auto max-w-6xl px-6 pb-14 pt-14 lg:pb-20 lg:pt-20">
           <div className="grid items-center gap-12 lg:grid-cols-12">
-            <div className="space-y-6 lg:col-span-7">
-              <Badge className="rounded-full bg-[#DBD3F5]/60 px-3.5 py-1 text-xs font-semibold text-[#344ABF] hover:bg-[#DBD3F5]/80">
+            <div className="space-y-6 animate-billix-rise lg:col-span-7">
+              <Badge className="rounded-full bg-[#DBD3F5]/70 px-3.5 py-1 text-xs font-semibold text-[#344ABF] hover:bg-[#DBD3F5]/85">
                 Built for Indian Retail • INR Paise Engine • GST Ready
               </Badge>
-              <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl lg:text-[3.25rem] lg:leading-[1.1]">
+              <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl lg:text-[3.35rem] lg:leading-[1.08]">
                 Fast Offline-First POS &amp; Multi-Terminal Billing.
               </h1>
               <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-                Designed for high-volume supermarkets, kiranas, and retail counters. Scan barcodes
-                in under 10ms, accept Cash or dynamic UPI QR, reconcile shifts, and keep stock
-                accounting audit-proof.
+                Engineered for high-volume supermarkets, kiranas, and retail counters. Scan
+                barcodes in under 10ms, accept Cash or exact-amount UPI QR, reconcile shifts, and
+                keep stock accounting audit-proof.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button
                   asChild
                   size="lg"
@@ -110,7 +111,7 @@ export default function LandingPage() {
                 </Button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-3 text-xs font-medium text-slate-500">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs font-medium text-slate-500">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   58mm &amp; 80mm Thermal Print
@@ -127,58 +128,7 @@ export default function LandingPage() {
             </div>
 
             <div className="lg:col-span-5">
-              <div className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xl shadow-slate-200/60">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      Terminal W1 • Live Preview
-                    </p>
-                    <h2 className="mt-0.5 text-lg font-bold text-slate-900">
-                      Billix Super Mart
-                    </h2>
-                  </div>
-                  <Badge className="rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-50">
-                    Online &amp; Synced
-                  </Badge>
-                </div>
-
-                <div className="mt-5 space-y-3">
-                  <div className="flex items-center justify-between rounded-2xl bg-[#f6f7f9] px-4 py-3">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-800">
-                        India Gate Basmati Rice 1kg
-                      </p>
-                      <p className="text-xs text-slate-500">2 pcs × ₹135.00 • 5% GST</p>
-                    </div>
-                    <span className="font-mono text-sm font-bold text-slate-900">₹270.00</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-2xl bg-[#f6f7f9] px-4 py-3">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-800">
-                        Loose White Sugar (1.5 kg)
-                      </p>
-                      <p className="text-xs text-slate-500">1.500 kg × ₹48.00 • 5% GST</p>
-                    </div>
-                    <span className="font-mono text-sm font-bold text-slate-900">₹72.00</span>
-                  </div>
-                </div>
-
-                <div className="mt-5 rounded-2xl bg-[#222026] p-4 text-white">
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Grand Total (Inclusive GST)</span>
-                    <span className="font-mono">W1-26-0042</span>
-                  </div>
-                  <p className="mt-1 font-mono text-2xl font-bold">₹342.00</p>
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
-                    <div className="rounded-xl bg-white/10 py-2 text-center text-xs font-semibold">
-                      Cash &amp; Print
-                    </div>
-                    <div className="rounded-xl bg-[#344ABF] py-2 text-center text-xs font-semibold">
-                      QR (Online)
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <LandingShowcase />
             </div>
           </div>
         </section>
@@ -190,7 +140,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={feat.title}
-                  className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition-shadow hover:shadow-md"
+                  className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <div
                     className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl ${feat.accent}`}
