@@ -212,36 +212,36 @@ invoicesRouter.post(
           throw new AppError(409, 'ALREADY_VOIDED', 'Invoice is already voided');
         }
 
-        const voided = await tx.invoice.update({
-          where: { id: invoice.id },
-          data: { status: InvoiceStatus.VOIDED },
-          include: { items: true },
-        });
-
-        const creditNote = await tx.creditNote.create({
-          data: {
-            storeId,
-            originalInvoiceId: invoice.id,
-            reason: cleanReason,
-            refundAmountPaise: invoice.totalPaise,
-            approvedByManagerId: manager.id,
-          },
-        });
-
-        for (const item of invoice.items) {
-          await tx.stockLedger.create({
+        const [voided, creditNote] = await Promise.all([
+          tx.invoice.update({
+            where: { id: invoice.id },
+            data: { status: InvoiceStatus.VOIDED },
+            include: { items: true },
+          }),
+          tx.creditNote.create({
             data: {
               storeId,
-              productId: item.productId,
-              terminalId: invoice.terminalId,
-              deltaQty: item.quantity,
-              reason: StockReason.VOID_REVERSAL,
-              refInvoiceId: invoice.id,
-              note: `Void ${invoice.invoiceNumber}: ${cleanReason}`,
-              createdBy: manager.id,
+              originalInvoiceId: invoice.id,
+              reason: cleanReason,
+              refundAmountPaise: invoice.totalPaise,
+              approvedByManagerId: manager.id,
             },
-          });
-        }
+          }),
+          invoice.items.length > 0
+            ? tx.stockLedger.createMany({
+                data: invoice.items.map((item) => ({
+                  storeId,
+                  productId: item.productId,
+                  terminalId: invoice.terminalId,
+                  deltaQty: item.quantity,
+                  reason: StockReason.VOID_REVERSAL,
+                  refInvoiceId: invoice.id,
+                  note: `Void ${invoice.invoiceNumber}: ${cleanReason}`,
+                  createdBy: manager.id,
+                })),
+              })
+            : Promise.resolve({ count: 0 }),
+        ]);
 
         return { invoice: voided, creditNote };
       });
@@ -295,6 +295,17 @@ invoicesRouter.post(
           );
         }
 
+        const returnLedgerRows: Array<{
+          storeId: string;
+          productId: string;
+          terminalId: string;
+          deltaQty: Prisma.Decimal;
+          reason: StockReason;
+          refInvoiceId: string;
+          note: string;
+          createdBy: string;
+        }> = [];
+
         if (body.items && body.items.length > 0) {
           const soldQtyByProduct = new Map<string, number>();
           for (const it of invoice.items) {
@@ -314,36 +325,38 @@ invoicesRouter.post(
                 'Returned quantity exceeds sold quantity on invoice',
               );
             }
-            await tx.stockLedger.create({
-              data: {
-                storeId,
-                productId: ret.productId,
-                terminalId: invoice.terminalId,
-                deltaQty: new Prisma.Decimal(ret.quantity),
-                reason: StockReason.RETURN,
-                refInvoiceId: invoice.id,
-                note: `Return ${invoice.invoiceNumber}: ${cleanReason}`,
-                createdBy: manager.id,
-              },
+            returnLedgerRows.push({
+              storeId,
+              productId: ret.productId,
+              terminalId: invoice.terminalId,
+              deltaQty: new Prisma.Decimal(ret.quantity),
+              reason: StockReason.RETURN,
+              refInvoiceId: invoice.id,
+              note: `Return ${invoice.invoiceNumber}: ${cleanReason}`,
+              createdBy: manager.id,
             });
           }
         }
 
-        const updatedInvoice = await tx.invoice.update({
-          where: { id: invoice.id },
-          data: { status: InvoiceStatus.PARTIAL_RETURN },
-          include: { items: true },
-        });
-
-        const creditNote = await tx.creditNote.create({
-          data: {
-            storeId,
-            originalInvoiceId: invoice.id,
-            reason: cleanReason,
-            refundAmountPaise: body.refundAmountPaise,
-            approvedByManagerId: manager.id,
-          },
-        });
+        const [updatedInvoice, creditNote] = await Promise.all([
+          tx.invoice.update({
+            where: { id: invoice.id },
+            data: { status: InvoiceStatus.PARTIAL_RETURN },
+            include: { items: true },
+          }),
+          tx.creditNote.create({
+            data: {
+              storeId,
+              originalInvoiceId: invoice.id,
+              reason: cleanReason,
+              refundAmountPaise: body.refundAmountPaise,
+              approvedByManagerId: manager.id,
+            },
+          }),
+          returnLedgerRows.length > 0
+            ? tx.stockLedger.createMany({ data: returnLedgerRows })
+            : Promise.resolve({ count: 0 }),
+        ]);
 
         return { invoice: updatedInvoice, creditNote };
       });

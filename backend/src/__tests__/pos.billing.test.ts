@@ -160,6 +160,16 @@ vi.mock('../lib/prisma', () => {
         mem.ledger.push(row);
         return row;
       }),
+      createMany: vi.fn(async ({ data }: { data: Array<Omit<MemLedgerRow, 'id' | 'createdAt'>> }) => {
+        for (const item of data) {
+          mem.ledger.push({
+            id: crypto.randomUUID(),
+            ...item,
+            createdAt: new Date(),
+          });
+        }
+        return { count: data.length };
+      }),
       findMany: vi.fn(async ({ where }: { where: { productId: string } }) =>
         mem.ledger
           .filter((r) => r.productId === where.productId)

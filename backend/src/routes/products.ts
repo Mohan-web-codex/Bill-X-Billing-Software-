@@ -21,10 +21,19 @@ export const productsRouter = Router();
 
 productsRouter.use(requireAuth, requireStore);
 
-export async function getStoreStockMap(storeId: string): Promise<Map<string, number>> {
+export async function getStoreStockMap(
+  storeId: string,
+  productIds?: string[],
+): Promise<Map<string, number>> {
+  if (productIds && productIds.length === 0) {
+    return new Map();
+  }
   const sums = await prisma.stockLedger.groupBy({
     by: ['productId'],
-    where: { storeId },
+    where: {
+      storeId,
+      ...(productIds ? { productId: { in: productIds } } : {}),
+    },
     _sum: { deltaQty: true },
   });
   const map = new Map<string, number>();
@@ -64,59 +73,96 @@ productsRouter.get(
           : {}),
       };
 
-      const [allMatching, stockMap] = await Promise.all([
-        prisma.product.findMany({
-          where,
-          include: {
-            category: { select: { id: true, name: true, lowStockThreshold: true } },
-          },
-          orderBy: { name: 'asc' },
-        }),
-        getStoreStockMap(storeId),
-      ]);
+      const skip = (query.page - 1) * query.limit;
 
-      const enriched = allMatching
-        .map((p) => {
-          const currentStockQty = Number((stockMap.get(p.id) ?? 0).toFixed(3));
-          const effectiveLowStockThreshold = computeEffectiveLowStockThreshold(
+      let paginatedRaw: Array<
+        Prisma.ProductGetPayload<{
+          include: { category: { select: { id: true; name: true; lowStockThreshold: true } } };
+        }>
+      >;
+      let stockMap: Map<string, number>;
+      let total: number;
+
+      if (query.lowStockOnly) {
+        const [allMatching, fullStockMap] = await Promise.all([
+          prisma.product.findMany({
+            where,
+            include: {
+              category: { select: { id: true, name: true, lowStockThreshold: true } },
+            },
+            orderBy: { name: 'asc' },
+          }),
+          getStoreStockMap(storeId),
+        ]);
+        stockMap = fullStockMap;
+        const lowOnly = allMatching.filter((p) => {
+          const qty = Number((stockMap.get(p.id) ?? 0).toFixed(3));
+          const thr = computeEffectiveLowStockThreshold(
             p.lowStockThresholdOverride,
             p.category.lowStockThreshold,
           );
-          const isLowStock = p.isActive && currentStockQty <= effectiveLowStockThreshold;
-          return {
-            id: p.id,
-            storeId: p.storeId,
-            categoryId: p.categoryId,
-            categoryName: p.category.name,
-            sku: p.sku,
-            barcode: p.barcode,
-            name: p.name,
-            unitType: p.unitType,
-            allowDecimalQty: p.allowDecimalQty,
-            boxToUnitFactor: p.boxToUnitFactor ? Number(p.boxToUnitFactor) : null,
-            costPricePaise: p.costPricePaise,
-            sellingPricePaise: p.sellingPricePaise,
-            mrpPaise: p.mrpPaise,
-            taxRateBps: p.taxRateBps,
-            hsnCode: p.hsnCode,
-            batchNo: p.batchNo,
-            expiryDate: p.expiryDate ? p.expiryDate.toISOString() : null,
-            lowStockThresholdOverride: p.lowStockThresholdOverride,
-            categoryLowStockThreshold: p.category.lowStockThreshold,
-            effectiveLowStockThreshold,
-            isLowStock,
-            currentStockQty,
-            isActive: p.isActive,
-            createdAt: p.createdAt.toISOString(),
-            updatedAt: p.updatedAt.toISOString(),
-          };
-        })
-        .filter((p) => (query.lowStockOnly ? p.isLowStock : true));
+          return p.isActive && qty <= thr;
+        });
+        total = lowOnly.length;
+        paginatedRaw = lowOnly.slice(skip, skip + query.limit);
+      } else {
+        const [count, pageRows] = await Promise.all([
+          prisma.product.count({ where }),
+          prisma.product.findMany({
+            where,
+            include: {
+              category: { select: { id: true, name: true, lowStockThreshold: true } },
+            },
+            orderBy: { name: 'asc' },
+            skip,
+            take: query.limit,
+          }),
+        ]);
+        total = count;
+        paginatedRaw = pageRows;
+        stockMap = await getStoreStockMap(
+          storeId,
+          pageRows.map((p) => p.id),
+        );
+      }
 
-      const total = enriched.length;
-      const start = (query.page - 1) * query.limit;
-      const items = enriched.slice(start, start + query.limit);
+      const items = paginatedRaw.map((p) => {
+        const currentStockQty = Number((stockMap.get(p.id) ?? 0).toFixed(3));
+        const effectiveLowStockThreshold = computeEffectiveLowStockThreshold(
+          p.lowStockThresholdOverride,
+          p.category.lowStockThreshold,
+        );
+        const isLowStock = p.isActive && currentStockQty <= effectiveLowStockThreshold;
+        return {
+          id: p.id,
+          storeId: p.storeId,
+          categoryId: p.categoryId,
+          categoryName: p.category.name,
+          sku: p.sku,
+          barcode: p.barcode,
+          name: p.name,
+          unitType: p.unitType,
+          allowDecimalQty: p.allowDecimalQty,
+          boxToUnitFactor: p.boxToUnitFactor ? Number(p.boxToUnitFactor) : null,
+          costPricePaise: p.costPricePaise,
+          sellingPricePaise: p.sellingPricePaise,
+          mrpPaise: p.mrpPaise,
+          taxRateBps: p.taxRateBps,
+          hsnCode: p.hsnCode,
+          batchNo: p.batchNo,
+          expiryDate: p.expiryDate ? p.expiryDate.toISOString() : null,
+          lowStockThresholdOverride: p.lowStockThresholdOverride,
+          categoryLowStockThreshold: p.category.lowStockThreshold,
+          effectiveLowStockThreshold,
+          isLowStock,
+          currentStockQty,
+          isActive: p.isActive,
+          createdAt: p.createdAt.toISOString(),
+          updatedAt: p.updatedAt.toISOString(),
+        };
+      });
 
+      res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
       res.status(200).json({
         products: items,
         pagination: {

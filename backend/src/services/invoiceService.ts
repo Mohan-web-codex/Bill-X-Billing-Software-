@@ -106,25 +106,26 @@ export async function createInvoiceTransaction(input: CreateInvoiceInput) {
 
   const result = await prisma.$transaction(
     async (tx) => {
-      const store = await tx.store.findUnique({ where: { id: input.storeId } });
+      const [store, terminal, customer] = await Promise.all([
+        tx.store.findUnique({ where: { id: input.storeId } }),
+        tx.terminal.findFirst({
+          where: { id: input.terminalId, storeId: input.storeId },
+        }),
+        input.customerId
+          ? tx.customer.findFirst({
+              where: { id: input.customerId, storeId: input.storeId },
+            })
+          : Promise.resolve(null),
+      ]);
+
       if (!store) {
         throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       }
-
-      const terminal = await tx.terminal.findFirst({
-        where: { id: input.terminalId, storeId: input.storeId },
-      });
       if (!terminal) {
         throw new AppError(404, 'TERMINAL_NOT_FOUND', 'Terminal not found in this store');
       }
-
-      if (input.customerId) {
-        const customer = await tx.customer.findFirst({
-          where: { id: input.customerId, storeId: input.storeId },
-        });
-        if (!customer) {
-          throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found in this store');
-        }
+      if (input.customerId && !customer) {
+        throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found in this store');
       }
 
       // Row-level lock requested Product rows inside the transaction to serialize concurrent stock deductions
@@ -136,23 +137,31 @@ export async function createInvoiceTransaction(input: CreateInvoiceInput) {
         FOR UPDATE
       `;
 
-      const products = await tx.product.findMany({
-        where: {
-          storeId: input.storeId,
-          id: { in: uniqueProductIds },
-          isActive: true,
-        },
-      });
+      const [products, ledgerSums, invoiceNumber] = await Promise.all([
+        tx.product.findMany({
+          where: {
+            storeId: input.storeId,
+            id: { in: uniqueProductIds },
+            isActive: true,
+          },
+        }),
+        tx.stockLedger.groupBy({
+          by: ['productId'],
+          where: {
+            storeId: input.storeId,
+            productId: { in: uniqueProductIds },
+          },
+          _sum: { deltaQty: true },
+        }),
+        computeNextInvoiceNumber(
+          tx,
+          input.storeId,
+          terminal.id,
+          terminal.code,
+          createdAt,
+        ),
+      ]);
       const productMap = new Map(products.map((p) => [p.id, p]));
-
-      const ledgerSums = await tx.stockLedger.groupBy({
-        by: ['productId'],
-        where: {
-          storeId: input.storeId,
-          productId: { in: uniqueProductIds },
-        },
-        _sum: { deltaQty: true },
-      });
       const stockMap = new Map<string, number>();
       for (const row of ledgerSums) {
         stockMap.set(row.productId, Number(row._sum.deltaQty ?? 0));
@@ -212,14 +221,6 @@ export async function createInvoiceTransaction(input: CreateInvoiceInput) {
         paymentMode: input.paymentMode,
       });
 
-      const invoiceNumber = await computeNextInvoiceNumber(
-        tx,
-        input.storeId,
-        terminal.id,
-        terminal.code,
-        createdAt,
-      );
-
       const invoice = await tx.invoice.create({
         data: {
           storeId: input.storeId,
@@ -261,19 +262,18 @@ export async function createInvoiceTransaction(input: CreateInvoiceInput) {
         },
       });
 
-      for (const [productId, soldQty] of qtyTotalsByProduct.entries()) {
-        await tx.stockLedger.create({
-          data: {
-            storeId: input.storeId,
-            productId,
-            terminalId: terminal.id,
-            deltaQty: new Prisma.Decimal((-soldQty).toFixed(3)),
-            reason: StockReason.SALE,
-            refInvoiceId: invoice.id,
-            note: `Sale ${invoice.invoiceNumber}`,
-            createdBy: input.cashierId,
-          },
-        });
+      const ledgerRows = Array.from(qtyTotalsByProduct.entries()).map(([productId, soldQty]) => ({
+        storeId: input.storeId,
+        productId,
+        terminalId: terminal.id,
+        deltaQty: new Prisma.Decimal((-soldQty).toFixed(3)),
+        reason: StockReason.SALE,
+        refInvoiceId: invoice.id,
+        note: `Sale ${invoice.invoiceNumber}`,
+        createdBy: input.cashierId,
+      }));
+      if (ledgerRows.length > 0) {
+        await tx.stockLedger.createMany({ data: ledgerRows });
       }
 
       return {
