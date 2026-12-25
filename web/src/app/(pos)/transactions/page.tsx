@@ -1,0 +1,545 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Ban,
+  FileDown,
+  Printer,
+  RotateCcw,
+  Search,
+  Share2,
+} from 'lucide-react';
+import { formatINR, toPaise, type PaymentMode } from '@billix/shared';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { usePos } from '@/components/pos/PosContext';
+import {
+  buildWhatsAppShareUrl,
+  downloadInvoicePdf,
+  printThermalReceipt,
+  ThermalReceiptPreview,
+  type PrintableInvoiceData,
+} from '@/components/pos/ThermalReceipt';
+import { ApiError, billingApi } from '@/lib/api';
+import { posDb } from '@/lib/db';
+import { useI18n } from '@/lib/i18n';
+
+interface TxInvoiceRow extends PrintableInvoiceData {
+  id: string;
+  status: string;
+  terminalCode: string;
+  isPendingSync?: boolean;
+  creditNotes?: Array<{
+    id: string;
+    reason: string;
+    refundAmountPaise: number;
+    createdAt: string;
+  }>;
+  items: Array<{
+    productId: string;
+    itemNameSnapshot: string;
+    skuSnapshot: string;
+    unitPricePaiseSnapshot: number;
+    taxRateBpsSnapshot: number;
+    quantity: number;
+    lineTotalPaise: number;
+  }>;
+}
+
+export default function TransactionsPage() {
+  const { store, settings, isStandalone, syncTick } = usePos();
+  const { t, tBill } = useI18n();
+
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PARTIAL_RETURN' | 'VOIDED'>(
+    'ALL',
+  );
+  const [modeFilter, setModeFilter] = useState<'ALL' | PaymentMode>('ALL');
+  const [search, setSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [invoices, setInvoices] = useState<TxInvoiceRow[]>([]);
+  const [selected, setSelected] = useState<TxInvoiceRow | null>(null);
+
+  const [voidDialogOpen, setVoidDialogOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [managerPin, setManagerPin] = useState('');
+
+  const [returnDialogOpen, setReturnDialogOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState('');
+  const [returnAmountRupees, setReturnAmountRupees] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadInvoices = useCallback(async () => {
+    if (!store?.id) return;
+    setLoading(true);
+    try {
+      const offlineRows = await posDb.offlineInvoices.where('storeId').equals(store.id).toArray();
+      const mappedOffline: TxInvoiceRow[] = offlineRows
+        .filter((o) => o.syncStatus !== 'synced')
+        .map((o) => ({
+          id: o.idempotencyKey,
+          invoiceNumber: o.invoiceNumber,
+          status: 'COMPLETED',
+          paymentMode: o.paymentMode,
+          subtotalPaise: o.subtotalPaise,
+          taxPaise: o.taxPaise,
+          discountPaise: o.cartDiscountPaise,
+          totalPaise: o.totalPaise,
+          customerName: 'Walk-in Customer',
+          terminalCode: 'W1',
+          createdAt: o.createdAt,
+          isPendingSync: true,
+          items: o.items.map((it) => ({
+            productId: it.productId,
+            itemNameSnapshot: it.name,
+            skuSnapshot: it.sku,
+            unitPricePaiseSnapshot: it.unitPricePaise,
+            taxRateBpsSnapshot: it.taxRateBps,
+            quantity: Number(it.quantity),
+            lineTotalPaise: it.lineTotalPaise,
+          })),
+        }));
+
+      let serverRows: TxInvoiceRow[] = [];
+      if (!isStandalone && typeof navigator !== 'undefined' && navigator.onLine) {
+        try {
+          const res = await billingApi.listInvoices({
+            limit: 100,
+            ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+            ...(modeFilter !== 'ALL' ? { paymentMode: modeFilter } : {}),
+            ...(fromDate ? { from: fromDate } : {}),
+            ...(toDate ? { to: `${toDate}T23:59:59.999Z` } : {}),
+            ...(search.trim() ? { search: search.trim() } : {}),
+          });
+          serverRows = res.invoices.map((inv) => {
+            const term = inv.terminal as { code?: string } | undefined;
+            const cust = inv.customer as { name?: string } | undefined;
+            return {
+              id: String(inv.id),
+              invoiceNumber: String(inv.invoiceNumber),
+              status: String(inv.status),
+              paymentMode: inv.paymentMode as PaymentMode,
+              subtotalPaise: Number(inv.subtotalPaise),
+              taxPaise: Number(inv.taxPaise),
+              discountPaise: Number(inv.discountPaise),
+              totalPaise: Number(inv.totalPaise),
+              customerName: cust?.name ?? 'Walk-in Customer',
+              terminalCode: term?.code ?? 'W1',
+              createdAt: String(inv.createdAt),
+              creditNotes: (inv.creditNotes as TxInvoiceRow['creditNotes']) ?? [],
+              items: (inv.items as TxInvoiceRow['items']) ?? [],
+            };
+          });
+        } catch {
+          const cached = await posDb.invoicesCache.where('storeId').equals(store.id).toArray();
+          serverRows = cached.map((c) => ({
+            id: c.id,
+            invoiceNumber: c.invoiceNumber,
+            status: c.status,
+            paymentMode: c.paymentMode,
+            subtotalPaise: c.subtotalPaise,
+            taxPaise: c.taxPaise,
+            discountPaise: c.discountPaise,
+            totalPaise: c.totalPaise,
+            customerName: c.customerName ?? 'Walk-in Customer',
+            terminalCode: 'W1',
+            createdAt: c.createdAt,
+            items: c.items.map((it) => ({
+              ...it,
+              taxRateBpsSnapshot: it.taxRateBpsSnapshot ?? 0,
+            })),
+          }));
+        }
+      }
+
+      setInvoices([...mappedOffline, ...serverRows]);
+    } finally {
+      setLoading(false);
+    }
+  }, [fromDate, isStandalone, modeFilter, search, statusFilter, store?.id, toDate]);
+
+  useEffect(() => {
+    void loadInvoices();
+  }, [loadInvoices, syncTick]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return invoices.filter((inv) => {
+      if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+      if (modeFilter !== 'ALL' && inv.paymentMode !== modeFilter) return false;
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        (inv.customerName ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [invoices, modeFilter, search, statusFilter]);
+
+  async function handleVoidInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setSubmitting(true);
+    try {
+      await billingApi.voidInvoice(selected.id, {
+        reason: voidReason.trim(),
+        managerPin,
+      });
+      toast.success(`Invoice ${selected.invoiceNumber} voided & stock reversed`);
+      setVoidDialogOpen(false);
+      setVoidReason('');
+      setManagerPin('');
+      setSelected(null);
+      await loadInvoices();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to void invoice');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleReturnInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setSubmitting(true);
+    try {
+      const refundAmountPaise = toPaise(returnAmountRupees);
+      await billingApi.returnInvoice(selected.id, {
+        reason: returnReason.trim(),
+        refundAmountPaise,
+        managerPin,
+      });
+      toast.success(`Credit note recorded for ${selected.invoiceNumber}`);
+      setReturnDialogOpen(false);
+      setReturnReason('');
+      setReturnAmountRupees('');
+      setManagerPin('');
+      setSelected(null);
+      await loadInvoices();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to record return');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t('tx.title')}</h1>
+          <p className="text-sm text-slate-500">
+            Immutable snapshotted bills • Reprint or PIN-authorized Void / Credit Note
+          </p>
+        </div>
+      </div>
+
+      {/* Status Tabs & Search Filters matching transaction(history).png */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
+        <div className="flex flex-wrap gap-1.5">
+          {(['ALL', 'COMPLETED', 'PARTIAL_RETURN', 'VOIDED'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                statusFilter === st
+                  ? 'bg-[#344ABF] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {st === 'ALL' ? 'All Status' : st.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-52">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search bill # or customer..."
+              className="h-9 rounded-xl pl-8 text-xs"
+            />
+          </div>
+          <select
+            value={modeFilter}
+            onChange={(e) => setModeFilter(e.target.value as 'ALL' | PaymentMode)}
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+          >
+            <option value="ALL">All Modes</option>
+            <option value="CASH">Cash</option>
+            <option value="QR_ONLINE">QR (Online)</option>
+          </select>
+          <Input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-9 w-36 rounded-xl text-xs"
+          />
+          <Input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-9 w-36 rounded-xl text-xs"
+          />
+        </div>
+      </div>
+
+      {/* Transaction Cards Grid matching transaction(history).png */}
+      {loading ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-32 animate-pulse rounded-2xl bg-white" />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
+          No invoices match the selected filters.
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {filtered.map((inv) => (
+            <button
+              key={inv.id}
+              type="button"
+              onClick={() => setSelected(inv)}
+              className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 text-left shadow-sm transition-all hover:border-[#344ABF]/50 hover:shadow-md"
+            >
+              <div className="flex w-full items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-sm font-bold text-[#344ABF]">
+                    {inv.invoiceNumber}
+                  </span>
+                  <span className="text-xs text-slate-400">Terminal {inv.terminalCode}</span>
+                  {inv.isPendingSync && (
+                    <Badge className="bg-amber-50 text-amber-800 hover:bg-amber-50">
+                      Pending Sync
+                    </Badge>
+                  )}
+                </div>
+                <Badge
+                  className={
+                    inv.status === 'VOIDED'
+                      ? 'bg-rose-50 text-rose-700 hover:bg-rose-50'
+                      : inv.status === 'PARTIAL_RETURN'
+                        ? 'bg-amber-50 text-amber-800 hover:bg-amber-50'
+                        : 'bg-indigo-50 text-[#344ABF] hover:bg-indigo-50'
+                  }
+                >
+                  {inv.status}
+                </Badge>
+              </div>
+
+              <div className="mt-3 flex w-full items-center justify-between">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-900">
+                    {inv.items[0]?.itemNameSnapshot || 'Invoice'}
+                    {inv.items.length > 1 ? ` +${inv.items.length - 1} more` : ''}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {inv.customerName} • {new Date(inv.createdAt).toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="text-right pl-4">
+                  <p className="font-mono text-lg font-bold text-slate-900">
+                    {formatINR(inv.totalPaise)}
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500">{inv.paymentMode}</p>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Invoice Preview Drawer */}
+      <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Invoice {selected?.invoiceNumber}</SheetTitle>
+          </SheetHeader>
+
+          {selected && store && (
+            <div className="mt-5 space-y-5">
+              <ThermalReceiptPreview
+                invoice={selected}
+                store={store}
+                settings={{
+                  billPaperWidth: settings?.billPaperWidth ?? '80mm',
+                  billHeaderText: settings?.billHeaderText ?? '',
+                  billFooterText: settings?.billFooterText ?? '',
+                  showLogo: settings?.showLogo ?? true,
+                  showGstin: settings?.showGstin ?? true,
+                  showSku: settings?.showSku ?? false,
+                }}
+                tBill={tBill}
+              />
+
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  type="button"
+                  onClick={() =>
+                    printThermalReceipt({
+                      invoice: selected,
+                      store,
+                      paperWidth: settings?.billPaperWidth ?? '80mm',
+                      headerText: settings?.billHeaderText ?? '',
+                      footerText: settings?.billFooterText ?? '',
+                      showGstin: settings?.showGstin ?? true,
+                      showSku: settings?.showSku ?? false,
+                      tBill,
+                    })
+                  }
+                  className="rounded-xl bg-[#222026] text-xs"
+                >
+                  <Printer className="mr-1.5 h-3.5 w-3.5" /> Reprint
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => downloadInvoicePdf(selected, store)}
+                  className="rounded-xl text-xs"
+                >
+                  <FileDown className="mr-1.5 h-3.5 w-3.5" /> PDF
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    window.open(buildWhatsAppShareUrl(selected, store), '_blank', 'noopener,noreferrer')
+                  }
+                  className="rounded-xl text-xs"
+                >
+                  <Share2 className="mr-1.5 h-3.5 w-3.5 text-emerald-600" /> Share
+                </Button>
+              </div>
+
+              {!selected.isPendingSync && !isStandalone && selected.status !== 'VOIDED' && (
+                <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setReturnAmountRupees((selected.totalPaise / 100).toFixed(2));
+                      setReturnDialogOpen(true);
+                    }}
+                    className="rounded-xl border-amber-300 text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                  >
+                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Partial Return
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => setVoidDialogOpen(true)}
+                    className="rounded-xl text-xs font-semibold"
+                  >
+                    <Ban className="mr-1.5 h-3.5 w-3.5" /> Void Invoice (PIN)
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Manager-PIN Void Modal */}
+      <Dialog open={voidDialogOpen} onOpenChange={setVoidDialogOpen}>
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Void Invoice {selected?.invoiceNumber}</DialogTitle>
+            <DialogDescription>
+              Reverses all sold items back into StockLedger and creates a CreditNote audit record.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleVoidInvoice} className="space-y-3.5">
+            <div className="space-y-1">
+              <Label className="text-xs">Void Reason *</Label>
+              <Input
+                required
+                minLength={3}
+                placeholder="Customer cancelled / Wrong billing"
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Manager PIN *</Label>
+              <Input
+                required
+                type="password"
+                maxLength={6}
+                placeholder="4–6 digit Manager PIN"
+                value={managerPin}
+                onChange={(e) => setManagerPin(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" variant="destructive" disabled={submitting} className="w-full rounded-xl">
+                Confirm Void &amp; Reverse Stock
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manager-PIN Partial Return Modal */}
+      <Dialog open={returnDialogOpen} onOpenChange={setReturnDialogOpen}>
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Credit Note / Return ({selected?.invoiceNumber})</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleReturnInvoice} className="space-y-3.5">
+            <div className="space-y-1">
+              <Label className="text-xs">Refund Amount (₹) *</Label>
+              <Input
+                required
+                type="number"
+                step="0.01"
+                value={returnAmountRupees}
+                onChange={(e) => setReturnAmountRupees(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Reason *</Label>
+              <Input
+                required
+                minLength={3}
+                value={returnReason}
+                onChange={(e) => setReturnReason(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Manager PIN *</Label>
+              <Input
+                required
+                type="password"
+                maxLength={6}
+                value={managerPin}
+                onChange={(e) => setManagerPin(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#344ABF]">
+                Issue Credit Note
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
