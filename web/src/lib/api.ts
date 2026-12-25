@@ -12,17 +12,92 @@ import { getAccessToken, setAuthTokens } from './auth';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
+export interface ApiValidationIssue {
+  path: string;
+  message: string;
+  code?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
   details?: unknown;
+  fieldErrors: Record<string, string>;
+  issues: ApiValidationIssue[];
 
-  constructor(status: number, code: string, message: string, details?: unknown) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+    fieldErrors: Record<string, string> = {},
+    issues: ApiValidationIssue[] = [],
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.details = details;
+    this.fieldErrors = fieldErrors;
+    this.issues = issues;
   }
+}
+
+function parseApiErrorPayload(
+  status: number,
+  errBody: Record<string, unknown>,
+): ApiError {
+  const rawFieldErrors = errBody.fieldErrors;
+  const fieldErrors: Record<string, string> = {};
+
+  if (rawFieldErrors && typeof rawFieldErrors === 'object' && !Array.isArray(rawFieldErrors)) {
+    for (const [k, v] of Object.entries(rawFieldErrors as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        fieldErrors[k] = v;
+      } else if (Array.isArray(v) && typeof v[0] === 'string') {
+        fieldErrors[k] = v[0];
+      }
+    }
+  } else if (
+    errBody.details &&
+    typeof errBody.details === 'object' &&
+    'fieldErrors' in (errBody.details as Record<string, unknown>)
+  ) {
+    const nested = (errBody.details as { fieldErrors?: Record<string, unknown> }).fieldErrors;
+    if (nested && typeof nested === 'object') {
+      for (const [k, v] of Object.entries(nested)) {
+        if (Array.isArray(v) && typeof v[0] === 'string') {
+          fieldErrors[k] = v[0];
+        } else if (typeof v === 'string') {
+          fieldErrors[k] = v;
+        }
+      }
+    }
+  }
+
+  const rawIssues = Array.isArray(errBody.issues) ? errBody.issues : [];
+  const issues: ApiValidationIssue[] = rawIssues
+    .filter((i): i is Record<string, unknown> => Boolean(i && typeof i === 'object'))
+    .map((i) => ({
+      path: typeof i.path === 'string' ? i.path : '_root',
+      message: typeof i.message === 'string' ? i.message : 'Invalid value',
+      code: typeof i.code === 'string' ? i.code : undefined,
+    }));
+
+  const code =
+    typeof errBody.code === 'string'
+      ? errBody.code
+      : typeof errBody.error === 'string'
+        ? errBody.error
+        : 'REQUEST_FAILED';
+
+  const message =
+    typeof errBody.message === 'string' && errBody.message.trim()
+      ? errBody.message
+      : typeof errBody.error === 'string' && errBody.error.trim()
+        ? errBody.error
+        : `HTTP ${status}`;
+
+  return new ApiError(status, code, message, errBody.details, fieldErrors, issues);
 }
 
 let refreshPromise: Promise<string | null> | null = null;
@@ -90,24 +165,14 @@ export async function apiFetch<T>(
       if (retryRes.ok) {
         return (await retryRes.json()) as T;
       }
-      const errBody = await retryRes.json().catch(() => ({}));
-      throw new ApiError(
-        retryRes.status,
-        errBody.error || 'REQUEST_FAILED',
-        errBody.message || 'Request failed',
-        errBody.details,
-      );
+      const errBody = (await retryRes.json().catch(() => ({}))) as Record<string, unknown>;
+      throw parseApiErrorPayload(retryRes.status, errBody);
     }
   }
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new ApiError(
-      res.status,
-      errBody.error || 'REQUEST_FAILED',
-      errBody.message || `HTTP ${res.status}`,
-      errBody.details,
-    );
+    const errBody = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw parseApiErrorPayload(res.status, errBody);
   }
 
   return (await res.json()) as T;
