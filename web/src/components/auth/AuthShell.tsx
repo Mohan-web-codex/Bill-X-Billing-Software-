@@ -29,14 +29,19 @@ export function AuthShell({
       />
 
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="text-xl font-black tracking-tight text-[#D4F54C]">BILL-X</span>
+        <Link href="/" className="group flex items-center gap-2.5">
+          <span className="text-xl font-black tracking-tight text-[#D4F54C] transition-opacity group-hover:opacity-90">
+            BILL-X
+          </span>
+          <span className="hidden rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-white/75 sm:inline-block">
+            Retail POS
+          </span>
         </Link>
         <div className="flex items-center gap-2 text-sm text-white/85">
           <span className="hidden sm:inline">{topRightPrompt}</span>
           <Link
             href={topRightHref}
-            className="font-semibold text-white underline underline-offset-4 hover:text-[#D4F54C]"
+            className="font-semibold text-white underline decoration-white/40 underline-offset-4 transition-colors hover:text-[#D4F54C] hover:decoration-[#D4F54C]"
           >
             {topRightLabel}
           </Link>
@@ -44,7 +49,7 @@ export function AuthShell({
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8">
-        <div className="w-full max-w-[440px] rounded-[28px] bg-white p-8 shadow-2xl shadow-black/25 sm:p-10">
+        <div className="animate-billix-rise w-full max-w-[440px] rounded-[28px] bg-white p-7 shadow-2xl shadow-black/25 sm:p-10">
           {children}
         </div>
       </main>

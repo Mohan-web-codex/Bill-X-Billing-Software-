@@ -2,10 +2,18 @@
 
 import Link from 'next/link';
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { forgotPasswordSchema } from '@billix/shared';
 import { toast } from 'sonner';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { Button } from '@/components/ui/button';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError, authApi } from '@/lib/api';
@@ -14,16 +22,30 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
+    const parsed = forgotPasswordSchema.safeParse({ email });
+    if (!parsed.success) {
+      setFieldErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
-      await authApi.forgotPassword(email);
+      await authApi.forgotPassword(parsed.data.email);
       setSent(true);
       toast.success('Reset instructions sent if account exists.');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to send reset request');
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setFormError(err.message);
+      } else {
+        setFormError('Unable to send reset request');
+      }
     } finally {
       setLoading(false);
     }
@@ -51,7 +73,9 @@ export default function ForgotPasswordPage() {
             </Button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit} className="space-y-4">
+            {formError && <InlineAlert variant="error" message={formError} />}
+
             <div className="space-y-1.5">
               <Label htmlFor="fp-email" className="text-xs font-medium text-slate-600">
                 Email
@@ -59,22 +83,25 @@ export default function ForgotPasswordPage() {
               <Input
                 id="fp-email"
                 type="email"
-                required
                 placeholder="owner@store.in"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="h-11 rounded-xl border-slate-200"
+                aria-invalid={Boolean(fieldErrors.email)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) setFieldErrors({});
+                }}
+                className={fieldInputClass(Boolean(fieldErrors.email), 'h-11 rounded-xl')}
               />
+              <FormFieldError error={fieldErrors.email} />
             </div>
 
-            <Button
-              type="submit"
-              disabled={loading}
+            <SubmitButton
+              loading={loading}
+              loadingText="Sending reset link..."
               className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
             >
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Send Reset Link
-            </Button>
+            </SubmitButton>
 
             <div className="text-center">
               <Link

@@ -4,9 +4,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, Loader2, WifiOff } from 'lucide-react';
+import { emailPasswordLoginSchema, verifyRecoveryCodeSchema } from '@billix/shared';
 import { toast } from 'sonner';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { Button } from '@/components/ui/button';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -28,13 +36,22 @@ export default function LoginPage() {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
+    const parsed = emailPasswordLoginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      setFieldErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
       setOfflineStandaloneMode(false);
-      const res = await authApi.login({ email, password });
+      const res = await authApi.login(parsed.data);
       if (res.accessToken) {
         setAuthTokens(res.accessToken);
       }
@@ -50,8 +67,12 @@ export default function LoginPage() {
         router.push('/dashboard');
       }
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Unable to sign in';
-      toast.error(msg);
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setFormError(err.message);
+      } else {
+        setFormError('Unable to sign in');
+      }
     } finally {
       setLoading(false);
     }
@@ -59,17 +80,31 @@ export default function LoginPage() {
 
   async function handleRecoveryLogin(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
+    const parsed = verifyRecoveryCodeSchema.safeParse({
+      email: recoveryEmail,
+      code: recoveryCode,
+    });
+    if (!parsed.success) {
+      setFieldErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await authApi.recoverWithCode({
-        email: recoveryEmail,
-        code: recoveryCode,
+        email: parsed.data.email || recoveryEmail,
+        code: parsed.data.code,
       });
       toast.success(res.message);
       router.push('/reset-password');
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Invalid recovery code';
-      toast.error(msg);
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setFormError(err.message);
+      } else {
+        setFormError('Invalid recovery code');
+      }
     } finally {
       setLoading(false);
     }
@@ -117,7 +152,7 @@ export default function LoginPage() {
       topRightLabel="Create an account"
       topRightHref="/signup"
     >
-      <div className="space-y-6">
+      <div className="space-y-5">
         <div className="text-center">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back</h1>
           <p className="mt-1.5 text-sm text-slate-500">
@@ -157,13 +192,22 @@ export default function LoginPage() {
           Log in with Google
         </Button>
 
-        <div className="relative flex items-center py-1">
+        <div className="relative flex items-center py-0.5">
           <div className="flex-grow border-t border-slate-200" />
           <span className="mx-3 flex-shrink text-xs text-slate-400">Or log in with email</span>
           <div className="flex-grow border-t border-slate-200" />
         </div>
 
-        <Tabs defaultValue="password" className="w-full">
+        {formError && <InlineAlert variant="error" message={formError} />}
+
+        <Tabs
+          defaultValue="password"
+          onValueChange={() => {
+            setFieldErrors({});
+            setFormError(null);
+          }}
+          className="w-full"
+        >
           <TabsList className="grid w-full grid-cols-2 rounded-xl bg-slate-100 p-1">
             <TabsTrigger value="password" className="rounded-lg text-xs font-medium">
               Email &amp; Password
@@ -175,7 +219,7 @@ export default function LoginPage() {
           </TabsList>
 
           <TabsContent value="password" className="mt-4">
-            <form onSubmit={handleEmailLogin} className="space-y-4">
+            <form noValidate onSubmit={handleEmailLogin} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="login-email" className="text-xs font-medium text-slate-600">
                   Email
@@ -183,13 +227,17 @@ export default function LoginPage() {
                 <Input
                   id="login-email"
                   type="email"
-                  required
                   autoComplete="email"
                   placeholder="owner@store.in"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-11 rounded-xl border-slate-200"
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
+                  }}
+                  className={fieldInputClass(Boolean(fieldErrors.email), 'h-11 rounded-xl')}
                 />
+                <FormFieldError error={fieldErrors.email} />
               </div>
 
               <div className="space-y-1.5">
@@ -200,12 +248,15 @@ export default function LoginPage() {
                   <Input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
-                    required
                     autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-11 rounded-xl border-slate-200 pr-10"
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
+                    }}
+                    className={fieldInputClass(Boolean(fieldErrors.password), 'h-11 rounded-xl pr-10')}
                   />
                   <button
                     type="button"
@@ -216,6 +267,7 @@ export default function LoginPage() {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                <FormFieldError error={fieldErrors.password} />
               </div>
 
               <div className="flex justify-end">
@@ -227,19 +279,18 @@ export default function LoginPage() {
                 </Link>
               </div>
 
-              <Button
-                type="submit"
-                disabled={loading}
+              <SubmitButton
+                loading={loading}
+                loadingText="Signing in..."
                 className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
               >
-                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Log in
-              </Button>
+              </SubmitButton>
             </form>
           </TabsContent>
 
           <TabsContent value="recovery" className="mt-4">
-            <form onSubmit={handleRecoveryLogin} className="space-y-4">
+            <form noValidate onSubmit={handleRecoveryLogin} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="rec-email" className="text-xs font-medium text-slate-600">
                   Account Email
@@ -247,12 +298,13 @@ export default function LoginPage() {
                 <Input
                   id="rec-email"
                   type="email"
-                  required
                   placeholder="owner@store.in"
                   value={recoveryEmail}
+                  aria-invalid={Boolean(fieldErrors.email)}
                   onChange={(e) => setRecoveryEmail(e.target.value)}
-                  className="h-11 rounded-xl border-slate-200"
+                  className={fieldInputClass(Boolean(fieldErrors.email), 'h-11 rounded-xl')}
                 />
+                <FormFieldError error={fieldErrors.email} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="rec-code" className="text-xs font-medium text-slate-600">
@@ -261,35 +313,47 @@ export default function LoginPage() {
                 <Input
                   id="rec-code"
                   type="text"
-                  required
                   placeholder="XXXX-XXXX"
                   value={recoveryCode}
-                  onChange={(e) => setRecoveryCode(e.target.value)}
-                  className="h-11 rounded-xl border-slate-200 font-mono uppercase"
+                  aria-invalid={Boolean(fieldErrors.code)}
+                  onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.code),
+                    'h-11 rounded-xl font-mono uppercase',
+                  )}
                 />
+                <FormFieldError error={fieldErrors.code} />
               </div>
-              <Button
-                type="submit"
-                disabled={loading}
+              <SubmitButton
+                loading={loading}
+                loadingText="Verifying code..."
                 className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
               >
-                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Verify Recovery Code
-              </Button>
+              </SubmitButton>
             </form>
           </TabsContent>
         </Tabs>
 
-        <div className="border-t border-slate-100 pt-4">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleOfflineStandalone}
-            className="h-10 w-full rounded-xl border border-dashed border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <WifiOff className="mr-2 h-3.5 w-3.5 text-amber-600" />
-            Continue in Offline Standalone Mode
-          </Button>
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-amber-950">No internet at counter?</p>
+              <p className="text-[11px] text-amber-800">
+                Launch local IndexedDB POS demo without login.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOfflineStandalone}
+              className="shrink-0 rounded-xl border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              <WifiOff className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
+              Offline Mode
+            </Button>
+          </div>
         </div>
       </div>
     </AuthShell>
