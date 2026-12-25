@@ -1,28 +1,29 @@
 import { z } from 'zod';
-import { paginationQuerySchema, uuidSchema } from './common';
+import { optionalBlankable, paginationQuerySchema, uuidSchema } from './common';
 import { invoiceStatusSchema, paymentModeSchema } from './invoice';
 
 export const invoiceFilterQuerySchema = paginationQuerySchema.extend({
-  from: z.string().trim().optional(),
-  to: z.string().trim().optional(),
-  paymentMode: paymentModeSchema.optional(),
-  status: invoiceStatusSchema.optional(),
-  customerId: uuidSchema.optional(),
+  from: optionalBlankable(z.string().trim()),
+  to: optionalBlankable(z.string().trim()),
+  paymentMode: optionalBlankable(paymentModeSchema),
+  status: optionalBlankable(invoiceStatusSchema),
+  customerId: optionalBlankable(uuidSchema),
 });
 
 export const analyticsOverviewQuerySchema = z.object({
-  month: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be in YYYY-MM format')
-    .optional(),
-  from: z.string().trim().optional(),
-  to: z.string().trim().optional(),
+  month: optionalBlankable(
+    z
+      .string()
+      .trim()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month must be in YYYY-MM format'),
+  ),
+  from: optionalBlankable(z.string().trim()),
+  to: optionalBlankable(z.string().trim()),
   deadStockDays: z.coerce.number().int().min(7).max(365).default(30),
 });
 
 export const productFilterQuerySchema = paginationQuerySchema.extend({
-  categoryId: uuidSchema.optional(),
+  categoryId: optionalBlankable(uuidSchema),
   activeOnly: z
     .union([z.boolean(), z.enum(['true', 'false'])])
     .transform((v) => v === true || v === 'true')

@@ -1,16 +1,30 @@
 import { z } from 'zod';
-import { gstinSchema, indianPhoneSchema, upiVpaSchema, uuidSchema } from './common';
+import {
+  gstinSchema,
+  indianPhoneSchema,
+  nullableBlankable,
+  upiVpaSchema,
+  uuidSchema,
+} from './common';
 
 export const taxModeSchema = z.enum(['INCLUSIVE', 'EXCLUSIVE']);
 export const terminalTypeSchema = z.enum(['WEB', 'MOBILE']);
 
 export const storeOnboardingSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  address: z.string().trim().min(5).max(300),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Store name must be at least 2 characters')
+    .max(120, 'Store name must be at most 120 characters'),
+  address: z
+    .string()
+    .trim()
+    .min(3, 'Store address must be at least 3 characters')
+    .max(300, 'Store address must be at most 300 characters'),
   phone: indianPhoneSchema,
-  gstin: gstinSchema.nullable().optional(),
+  gstin: nullableBlankable(gstinSchema),
   upiVpa: upiVpaSchema,
-  logoUrl: z.string().trim().max(500).nullable().optional(),
+  logoUrl: nullableBlankable(z.string().trim().max(500, 'Logo URL must be at most 500 characters')),
   currency: z.literal('INR').default('INR'),
   taxMode: taxModeSchema.default('INCLUSIVE'),
   defaultTerminalPrefix: z

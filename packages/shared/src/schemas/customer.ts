@@ -1,11 +1,20 @@
 import { z } from 'zod';
-import { indianPhoneSchema, positivePaiseSchema, uuidSchema } from './common';
+import {
+  indianPhoneSchema,
+  nullableBlankable,
+  positivePaiseSchema,
+  uuidSchema,
+} from './common';
 
 export const khataEntryTypeSchema = z.enum(['DEBIT', 'PAYMENT']);
 
 export const customerCreateSchema = z.object({
   storeId: uuidSchema,
-  name: z.string().trim().min(2).max(120),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Customer name must be at least 2 characters')
+    .max(120, 'Customer name must be at most 120 characters'),
   phone: indianPhoneSchema,
 });
 
@@ -16,6 +25,6 @@ export const khataEntryCreateSchema = z.object({
   customerId: uuidSchema,
   amountPaise: positivePaiseSchema,
   type: khataEntryTypeSchema,
-  invoiceId: uuidSchema.nullable().optional(),
-  note: z.string().trim().max(250).default(''),
+  invoiceId: nullableBlankable(uuidSchema),
+  note: z.string().trim().max(250, 'Note must be at most 250 characters').default(''),
 });
