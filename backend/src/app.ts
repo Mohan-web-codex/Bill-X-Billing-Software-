@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
@@ -27,7 +28,19 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  app.set('etag', 'weak');
   app.use(helmet());
+  app.use(
+    compression({
+      threshold: 512,
+      filter: (req, res) => {
+        if (req.path.startsWith('/api/realtime') || req.headers.accept === 'text/event-stream') {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
   app.use(createCorsMiddleware());
   app.use(cookieParser());
   app.use(express.json({ limit: '5mb' }));

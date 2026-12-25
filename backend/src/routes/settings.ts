@@ -9,6 +9,7 @@ import {
   type StoreSettings,
 } from '@prisma/client';
 import { storeBackupPayloadSchema, storeSettingsUpdateSchema } from '@billix/shared';
+import { invalidateStoreCache } from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { validateRequest } from '../middleware/validate';
@@ -96,6 +97,7 @@ settingsRouter.patch(
         },
       });
 
+      invalidateStoreCache(storeId);
       res.status(200).json({ settings: formatStoreSettings(saved) });
     } catch (err) {
       next(err);
@@ -356,6 +358,7 @@ settingsRouter.post(
         };
       });
 
+      invalidateStoreCache(storeId);
       res.status(200).json({ ok: true, restored: summary });
     } catch (err) {
       next(err);

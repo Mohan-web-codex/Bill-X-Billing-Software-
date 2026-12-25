@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { idParamSchema, staffProfileCreateSchema, staffProfileUpdateSchema } from '@billix/shared';
+import { invalidateUserProfileCache } from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
@@ -67,6 +68,7 @@ staffRouter.post(
         },
       });
 
+      invalidateUserProfileCache(created.authUserId, created.id);
       res.status(201).json({ staff: toUserProfileDTO(created) });
     } catch (err) {
       next(err);
@@ -117,6 +119,7 @@ staffRouter.patch(
         },
       });
 
+      invalidateUserProfileCache(updated.authUserId, updated.id);
       res.status(200).json({ staff: toUserProfileDTO(updated) });
     } catch (err) {
       next(err);

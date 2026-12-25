@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { TaxMode, TerminalType, UserRole } from '@prisma/client';
 import { storeOnboardingSchema, storeUpdateSchema, terminalRegisterSchema } from '@billix/shared';
+import {
+  getCachedStoreBundle,
+  invalidateStoreCache,
+  invalidateUserProfileCache,
+  setCachedStoreBundle,
+} from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { validateRequest } from '../middleware/validate';
@@ -99,6 +105,9 @@ storeRouter.post(
         return { store, terminal, settings };
       });
 
+      invalidateStoreCache(result.store.id);
+      invalidateUserProfileCache(profile.authUserId, profile.id);
+
       res.status(200).json({
         store: result.store,
         terminal: result.terminal,
@@ -113,13 +122,18 @@ storeRouter.post(
 storeRouter.get('/', requireStore, async (req, res, next) => {
   try {
     const storeId = req.auth!.userProfile.storeId!;
-    const store = await prisma.store.findUniqueOrThrow({
-      where: { id: storeId },
-      include: {
-        settings: true,
-        terminals: { orderBy: { createdAt: 'asc' } },
-      },
-    });
+    let store = getCachedStoreBundle(storeId);
+    if (!store) {
+      store = await prisma.store.findUniqueOrThrow({
+        where: { id: storeId },
+        include: {
+          settings: true,
+          terminals: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+      setCachedStoreBundle(store);
+    }
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
     res.status(200).json({
       store,
       terminals: store.terminals,
@@ -165,6 +179,7 @@ storeRouter.patch(
         },
       });
 
+      invalidateStoreCache(storeId);
       res.status(200).json({ store: updated });
     } catch (err) {
       next(err);
@@ -186,6 +201,7 @@ storeRouter.post(
         update: { type },
         create: { storeId, code, type },
       });
+      invalidateStoreCache(storeId);
       res.status(200).json({ terminal });
     } catch (err) {
       next(err);

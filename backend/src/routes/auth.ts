@@ -16,6 +16,11 @@ import {
   type UserProfileDTO,
 } from '@billix/shared';
 import { getAllowedOrigins, getEnv } from '../config/env';
+import {
+  getCachedStoreBundle,
+  invalidateUserProfileCache,
+  setCachedStoreBundle,
+} from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore, verifyManagerPin } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
@@ -204,16 +209,19 @@ async function exchangeSessionForJwt(
 authRouter.get('/me', requireAuth, async (req, res, next) => {
   try {
     const profile = req.auth!.userProfile;
-    const store = profile.storeId
-      ? await prisma.store.findUnique({
-          where: { id: profile.storeId },
-          include: {
-            settings: true,
-            terminals: { orderBy: { createdAt: 'asc' } },
-          },
-        })
-      : null;
+    let store = profile.storeId ? getCachedStoreBundle(profile.storeId) : null;
+    if (profile.storeId && !store) {
+      store = await prisma.store.findUnique({
+        where: { id: profile.storeId },
+        include: {
+          settings: true,
+          terminals: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+      if (store) setCachedStoreBundle(store);
+    }
 
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
     res.status(200).json({
       user: toUserProfileDTO(profile),
       store,
@@ -504,6 +512,7 @@ authRouter.post(
         where: { id: req.auth!.userProfile.id },
         data: { managerPinHash },
       });
+      invalidateUserProfileCache(updated.authUserId, updated.id);
       res.status(200).json({ ok: true, user: toUserProfileDTO(updated) });
     } catch (err) {
       next(err);

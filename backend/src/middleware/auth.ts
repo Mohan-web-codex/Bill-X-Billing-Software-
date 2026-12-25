@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { UserRole, type UserProfile } from '@prisma/client';
 import { getEnv } from '../config/env';
+import { getCachedUserProfile, setCachedUserProfile } from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { AppError } from './errorHandler';
 
@@ -82,10 +83,16 @@ async function resolveOrProvisionUserProfile(payload: JWTPayload): Promise<UserP
     throw new AppError(401, 'UNAUTHORIZED', 'Invalid authentication token');
   }
 
+  const cached = getCachedUserProfile(authUserId);
+  if (cached) {
+    return cached;
+  }
+
   const existingByAuthId = await prisma.userProfile.findUnique({
     where: { authUserId },
   });
   if (existingByAuthId) {
+    setCachedUserProfile(existingByAuthId);
     return existingByAuthId;
   }
 
@@ -99,10 +106,12 @@ async function resolveOrProvisionUserProfile(payload: JWTPayload): Promise<UserP
   });
   if (existingByEmail) {
     // Link existing pre-created staff/seed profile on first Better Auth login
-    return prisma.userProfile.update({
+    const linked = await prisma.userProfile.update({
       where: { id: existingByEmail.id },
       data: { authUserId },
     });
+    setCachedUserProfile(linked);
+    return linked;
   }
 
   const displayName =
@@ -110,7 +119,7 @@ async function resolveOrProvisionUserProfile(payload: JWTPayload): Promise<UserP
       ? payload.name.trim().slice(0, 100)
       : rawEmail.split('@')[0]?.slice(0, 100) || 'Store Owner';
 
-  return prisma.userProfile.create({
+  const created = await prisma.userProfile.create({
     data: {
       authUserId,
       email: rawEmail,
@@ -118,6 +127,8 @@ async function resolveOrProvisionUserProfile(payload: JWTPayload): Promise<UserP
       role: UserRole.OWNER,
     },
   });
+  setCachedUserProfile(created);
+  return created;
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
