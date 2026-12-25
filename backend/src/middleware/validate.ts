@@ -9,19 +9,33 @@ export interface RequestValidationSchemas {
 
 export function validateRequest(schemas: RequestValidationSchemas) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    try {
-      if (schemas.body) {
-        req.body = schemas.body.parse(req.body);
+    if (schemas.body) {
+      const parsed = schemas.body.safeParse(req.body);
+      if (!parsed.success) {
+        next(parsed.error);
+        return;
       }
-      if (schemas.query) {
-        req.query = schemas.query.parse(req.query);
-      }
-      if (schemas.params) {
-        req.params = schemas.params.parse(req.params);
-      }
-      next();
-    } catch (error) {
-      next(error);
+      req.body = parsed.data;
     }
+
+    if (schemas.query) {
+      const parsed = schemas.query.safeParse(req.query);
+      if (!parsed.success) {
+        next(parsed.error);
+        return;
+      }
+      req.query = parsed.data;
+    }
+
+    if (schemas.params) {
+      const parsed = schemas.params.safeParse(req.params);
+      if (!parsed.success) {
+        next(parsed.error);
+        return;
+      }
+      req.params = parsed.data;
+    }
+
+    next();
   };
 }

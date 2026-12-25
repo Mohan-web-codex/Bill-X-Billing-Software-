@@ -202,7 +202,9 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
         upiVpa: "bad'; DROP TABLE \"Invoice\";--",
       });
     expect(badStore.status).toBe(400);
-    expect(badStore.body.error).toBe('VALIDATION_ERROR');
+    expect(badStore.body.code).toBe('VALIDATION_ERROR');
+    expect(badStore.body.error).toBe('Please fix the highlighted fields');
+    expect(badStore.body.fieldErrors?.upiVpa).toContain('UPI');
 
     const badInvoice = await request(app)
       .post('/api/invoices')
