@@ -209,6 +209,19 @@ vi.mock('../lib/prisma', () => {
             terminal: { code: mem.terminal.code },
           }));
       }),
+      aggregate: vi.fn(async ({ where }: { where: { status?: { not?: InvoiceStatus }; createdAt?: { gte?: Date; lte?: Date } } }) => {
+        const filtered = mem.invoices.filter((i) => {
+          if (where.status?.not && i.status === where.status.not) return false;
+          if (where.createdAt?.gte && i.createdAt < where.createdAt.gte) return false;
+          if (where.createdAt?.lte && i.createdAt > where.createdAt.lte) return false;
+          return true;
+        });
+        return {
+          _sum: {
+            totalPaise: filtered.reduce((acc, i) => acc + i.totalPaise, 0),
+          },
+        };
+      }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const invoiceId = crypto.randomUUID();
         const rawItems = (data.items as { create: Array<Record<string, unknown>> }).create;

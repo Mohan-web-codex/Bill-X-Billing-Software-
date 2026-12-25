@@ -22,15 +22,34 @@ function resolveDateWindow(query: z.infer<typeof analyticsOverviewQuerySchema>) 
     const parsedTo = new Date(query.to);
     start = Number.isNaN(parsedFrom.getTime())
       ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-      : new Date(Date.UTC(parsedFrom.getUTCFullYear(), parsedFrom.getUTCMonth(), parsedFrom.getUTCDate(), 0, 0, 0, 0));
+      : new Date(
+          Date.UTC(
+            parsedFrom.getUTCFullYear(),
+            parsedFrom.getUTCMonth(),
+            parsedFrom.getUTCDate(),
+            0,
+            0,
+            0,
+            0,
+          ),
+        );
     end = Number.isNaN(parsedTo.getTime())
       ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999))
-      : new Date(Date.UTC(parsedTo.getUTCFullYear(), parsedTo.getUTCMonth(), parsedTo.getUTCDate(), 23, 59, 59, 999));
+      : new Date(
+          Date.UTC(
+            parsedTo.getUTCFullYear(),
+            parsedTo.getUTCMonth(),
+            parsedTo.getUTCDate(),
+            23,
+            59,
+            59,
+            999,
+          ),
+        );
     label = `${start.toISOString().slice(0, 10)} to ${end.toISOString().slice(0, 10)}`;
   } else {
     const monthStr =
-      query.month ??
-      `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+      query.month ?? `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
     const [yrStr, moStr] = monthStr.split('-');
     const year = Number(yrStr);
     const monthIndex = Number(moStr) - 1;
@@ -54,48 +73,91 @@ analyticsRouter.get(
       const storeId = req.auth!.userProfile.storeId!;
       const query = req.query as unknown as z.infer<typeof analyticsOverviewQuerySchema>;
       const window = resolveDateWindow(query);
-
       const deadStockSince = new Date(Date.now() - query.deadStockDays * 86_400_000);
 
-      const [invoices, prevInvoices, products, stockMap, recentSalesItems] = await Promise.all([
-        prisma.invoice.findMany({
-          where: {
-            storeId,
-            status: { not: InvoiceStatus.VOIDED },
-            createdAt: { gte: window.start, lte: window.end },
-          },
-          include: {
-            items: true,
-            creditNotes: true,
-            customer: { select: { id: true, name: true } },
-            terminal: { select: { code: true } },
-          },
-          orderBy: { createdAt: 'desc' },
-        }),
-        prisma.invoice.findMany({
-          where: {
-            storeId,
-            status: { not: InvoiceStatus.VOIDED },
-            createdAt: { gte: window.prevStart, lte: window.prevEnd },
-          },
-          select: { totalPaise: true },
-        }),
-        prisma.product.findMany({
-          where: { storeId, isActive: true },
-          include: { category: { select: { name: true, lowStockThreshold: true } } },
-        }),
-        getStoreStockMap(storeId),
-        prisma.invoiceItem.findMany({
-          where: {
-            invoice: {
+      const dbStart = performance.now();
+      const [invoices, prevAggregate, recentInvoicesRaw, products, stockMap, recentSoldProducts] =
+        await Promise.all([
+          prisma.invoice.findMany({
+            where: {
               storeId,
               status: { not: InvoiceStatus.VOIDED },
-              createdAt: { gte: deadStockSince },
+              createdAt: { gte: window.start, lte: window.end },
             },
-          },
-          select: { productId: true },
-        }),
-      ]);
+            select: {
+              id: true,
+              paymentMode: true,
+              totalPaise: true,
+              createdAt: true,
+              items: {
+                select: {
+                  productId: true,
+                  itemNameSnapshot: true,
+                  skuSnapshot: true,
+                  quantity: true,
+                  costPricePaiseSnapshot: true,
+                  lineTotalPaise: true,
+                },
+              },
+              creditNotes: {
+                select: { refundAmountPaise: true },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+          }),
+          prisma.invoice.aggregate({
+            where: {
+              storeId,
+              status: { not: InvoiceStatus.VOIDED },
+              createdAt: { gte: window.prevStart, lte: window.prevEnd },
+            },
+            _sum: { totalPaise: true },
+          }),
+          prisma.invoice.findMany({
+            where: {
+              storeId,
+              status: { not: InvoiceStatus.VOIDED },
+              createdAt: { gte: window.start, lte: window.end },
+            },
+            select: {
+              id: true,
+              invoiceNumber: true,
+              paymentMode: true,
+              status: true,
+              totalPaise: true,
+              createdAt: true,
+              customer: { select: { name: true } },
+              terminal: { select: { code: true } },
+              items: { select: { id: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+          }),
+          prisma.product.findMany({
+            where: { storeId, isActive: true },
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              costPricePaise: true,
+              lowStockThresholdOverride: true,
+              category: { select: { name: true, lowStockThreshold: true } },
+            },
+          }),
+          getStoreStockMap(storeId),
+          prisma.invoiceItem.findMany({
+            where: {
+              invoice: {
+                storeId,
+                status: { not: InvoiceStatus.VOIDED },
+                createdAt: { gte: deadStockSince },
+              },
+            },
+            distinct: ['productId'],
+            select: { productId: true },
+          }),
+        ]);
+      res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
 
       let totalSalesPaise = 0;
       let totalCogsPaise = 0;
@@ -110,7 +172,14 @@ analyticsRouter.get(
       >();
       const productPerfMap = new Map<
         string,
-        { productId: string; name: string; sku: string; qtySold: number; revenuePaise: number; costPaise: number }
+        {
+          productId: string;
+          name: string;
+          sku: string;
+          qtySold: number;
+          revenuePaise: number;
+          costPaise: number;
+        }
       >();
       const peakHours = Array.from({ length: 24 }, (_, hour) => ({
         hour,
@@ -193,7 +262,7 @@ analyticsRouter.get(
       const totalOrders = invoices.length;
       const averageOrderValuePaise = totalOrders > 0 ? Math.round(totalSalesPaise / totalOrders) : 0;
 
-      const prevSalesPaise = prevInvoices.reduce((acc, inv) => acc + inv.totalPaise, 0);
+      const prevSalesPaise = prevAggregate._sum.totalPaise ?? 0;
       const salesGrowthPct =
         prevSalesPaise > 0
           ? Number((((totalSalesPaise - prevSalesPaise) / prevSalesPaise) * 100).toFixed(1))
@@ -217,7 +286,7 @@ analyticsRouter.get(
         })
         .filter((item) => item.currentStockQty <= item.threshold);
 
-      const activeSoldIds = new Set(recentSalesItems.map((i) => i.productId));
+      const activeSoldIds = new Set(recentSoldProducts.map((i) => i.productId));
       const deadStock = products
         .map((p) => ({
           productId: p.id,
@@ -242,6 +311,7 @@ analyticsRouter.get(
         a.date.localeCompare(b.date),
       );
 
+      res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
       res.status(200).json({
         period: {
           label: window.label,
@@ -268,7 +338,7 @@ analyticsRouter.get(
         peakHours,
         lowStockItems,
         deadStock,
-        recentInvoices: invoices.slice(0, 10).map((inv) => ({
+        recentInvoices: recentInvoicesRaw.map((inv) => ({
           id: inv.id,
           invoiceNumber: inv.invoiceNumber,
           paymentMode: inv.paymentMode,

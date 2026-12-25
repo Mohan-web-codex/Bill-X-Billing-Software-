@@ -7,6 +7,7 @@ import { logger } from './config/logger';
 import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
+import { responseTimingMiddleware } from './middleware/timing';
 import { analyticsRouter } from './routes/analytics';
 import { authRouter } from './routes/auth';
 import { categoriesRouter } from './routes/categories';
@@ -29,6 +30,7 @@ export function createApp() {
 
   app.disable('x-powered-by');
   app.set('etag', 'weak');
+  app.use(responseTimingMiddleware);
   app.use(helmet());
   app.use(
     compression({
