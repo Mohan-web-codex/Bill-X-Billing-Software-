@@ -1,0 +1,1073 @@
+'use client';
+
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Barcode,
+  Download,
+  Edit3,
+  History,
+  LayoutGrid,
+  List,
+  Loader2,
+  PackagePlus,
+  Plus,
+  Printer,
+  Search,
+  SlidersHorizontal,
+  Upload,
+} from 'lucide-react';
+import { formatINR, GST_SLABS_BPS, toPaise, type UnitType } from '@billix/shared';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { BarcodeSvg } from '@/components/pos/BarcodeSvg';
+import { usePos } from '@/components/pos/PosContext';
+import { ApiError, inventoryApi } from '@/lib/api';
+import { posDb, type LocalCategory, type LocalProduct } from '@/lib/db';
+import { useI18n } from '@/lib/i18n';
+import { syncPullStore } from '@/lib/sync';
+
+function InventoryContent() {
+  const searchParams = useSearchParams();
+  const { store, user, isStandalone, syncTick } = usePos();
+  const { t } = useI18n();
+
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [lowStockOnly, setLowStockOnly] = useState(searchParams.get('lowStock') === 'true');
+  const [categories, setCategories] = useState<LocalCategory[]>([]);
+  const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Modals & Drawers
+  const [productDialog, setProductDialog] = useState<{ open: boolean; editing: LocalProduct | null }>({
+    open: false,
+    editing: null,
+  });
+  const [catDialogOpen, setCatDialogOpen] = useState(false);
+  const [catName, setCatName] = useState('');
+  const [catThreshold, setCatThreshold] = useState('10');
+
+  const [ledgerActionDialog, setLedgerActionDialog] = useState<{
+    open: boolean;
+    product: LocalProduct | null;
+    mode: 'PURCHASE' | 'ADJUSTMENT';
+  }>({ open: false, product: null, mode: 'PURCHASE' });
+  const [deltaQty, setDeltaQty] = useState('');
+  const [ledgerNote, setLedgerNote] = useState('');
+  const [managerPin, setManagerPin] = useState('');
+
+  const [historyDrawer, setHistoryDrawer] = useState<{
+    open: boolean;
+    product: LocalProduct | null;
+    loading: boolean;
+    entries: Array<{
+      id: string;
+      deltaQty: number;
+      reason: string;
+      note: string;
+      createdAt: string;
+      creator: { name: string; role: string };
+      refInvoice: { invoiceNumber: string } | null;
+    }>;
+  }>({ open: false, product: null, loading: false, entries: [] });
+
+  const [barcodeDialog, setBarcodeDialog] = useState<{
+    open: boolean;
+    product: LocalProduct | null;
+  }>({ open: false, product: null });
+
+  const [csvDialogOpen, setCsvDialogOpen] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Product Form State
+  const [formCategoryId, setFormCategoryId] = useState('');
+  const [formSku, setFormSku] = useState('');
+  const [formBarcode, setFormBarcode] = useState('');
+  const [formName, setFormName] = useState('');
+  const [formUnitType, setFormUnitType] = useState<UnitType>('pcs');
+  const [formAllowDecimal, setFormAllowDecimal] = useState(false);
+  const [formCost, setFormCost] = useState('');
+  const [formSelling, setFormSelling] = useState('');
+  const [formMrp, setFormMrp] = useState('');
+  const [formTaxBps, setFormTaxBps] = useState('500');
+  const [formHsn, setFormHsn] = useState('1006');
+  const [formBatch, setFormBatch] = useState('');
+  const [formLowStockOverride, setFormLowStockOverride] = useState('');
+  const [formOpeningQty, setFormOpeningQty] = useState('0');
+
+  const canManage = user?.role === 'OWNER' || user?.role === 'MANAGER';
+
+  const loadData = useCallback(async () => {
+    if (!store?.id) return;
+    setLoading(true);
+    try {
+      if (!isStandalone && typeof navigator !== 'undefined' && navigator.onLine) {
+        await syncPullStore(store.id).catch(() => undefined);
+      }
+      const [cats, prods] = await Promise.all([
+        posDb.categories.where('storeId').equals(store.id).toArray(),
+        posDb.products.where('storeId').equals(store.id).toArray(),
+      ]);
+      setCategories(cats);
+      setProducts(prods.filter((p) => p.isActive));
+    } finally {
+      setLoading(false);
+    }
+  }, [isStandalone, store?.id]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData, syncTick]);
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (categoryFilter !== 'all' && p.categoryId !== categoryFilter) return false;
+      if (lowStockOnly && p.currentStockQty > p.effectiveLowStockThreshold) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode ? p.barcode.toLowerCase().includes(q) : false)
+      );
+    });
+  }, [categoryFilter, lowStockOnly, products, search]);
+
+  function openNewProductDialog() {
+    setFormCategoryId(categories[0]?.id ?? '');
+    setFormSku('');
+    setFormBarcode('');
+    setFormName('');
+    setFormUnitType('pcs');
+    setFormAllowDecimal(false);
+    setFormCost('');
+    setFormSelling('');
+    setFormMrp('');
+    setFormTaxBps('500');
+    setFormHsn('1006');
+    setFormBatch('');
+    setFormLowStockOverride('');
+    setFormOpeningQty('0');
+    setProductDialog({ open: true, editing: null });
+  }
+
+  function openEditProductDialog(prod: LocalProduct) {
+    setFormCategoryId(prod.categoryId);
+    setFormSku(prod.sku);
+    setFormBarcode(prod.barcode ?? '');
+    setFormName(prod.name);
+    setFormUnitType(prod.unitType);
+    setFormAllowDecimal(prod.allowDecimalQty);
+    setFormCost((prod.costPricePaise / 100).toFixed(2));
+    setFormSelling((prod.sellingPricePaise / 100).toFixed(2));
+    setFormMrp((prod.mrpPaise / 100).toFixed(2));
+    setFormTaxBps(String(prod.taxRateBps));
+    setFormHsn(prod.hsnCode);
+    setFormBatch(prod.batchNo ?? '');
+    setFormLowStockOverride(
+      prod.lowStockThresholdOverride !== null ? String(prod.lowStockThresholdOverride) : '',
+    );
+    setProductDialog({ open: true, editing: prod });
+  }
+
+  async function handleSaveProduct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!store?.id || !formCategoryId) {
+      toast.error('Please select or create a category first');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const costPricePaise = toPaise(formCost || '0');
+      const sellingPricePaise = toPaise(formSelling || '0');
+      const mrpPaise = toPaise(formMrp || formSelling || '0');
+      const overrideVal = formLowStockOverride.trim()
+        ? Number.parseInt(formLowStockOverride, 10)
+        : null;
+
+      if (isStandalone || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        const cat = categories.find((c) => c.id === formCategoryId);
+        const now = new Date().toISOString();
+        const id = productDialog.editing?.id ?? crypto.randomUUID();
+        const opening = Number(formOpeningQty || '0');
+        await posDb.products.put({
+          id,
+          storeId: store.id,
+          categoryId: formCategoryId,
+          categoryName: cat?.name ?? 'General',
+          sku: formSku.trim().toUpperCase(),
+          barcode: formBarcode.trim() || null,
+          name: formName.trim(),
+          unitType: formUnitType,
+          allowDecimalQty: formAllowDecimal,
+          boxToUnitFactor: null,
+          costPricePaise,
+          sellingPricePaise,
+          mrpPaise,
+          taxRateBps: Number(formTaxBps),
+          hsnCode: formHsn.trim(),
+          batchNo: formBatch.trim() || null,
+          expiryDate: null,
+          lowStockThresholdOverride: overrideVal,
+          effectiveLowStockThreshold: overrideVal ?? cat?.lowStockThreshold ?? 10,
+          currentStockQty: productDialog.editing ? productDialog.editing.currentStockQty : opening,
+          isActive: true,
+          updatedAt: now,
+        });
+      } else if (productDialog.editing) {
+        await inventoryApi.updateProduct(productDialog.editing.id, {
+          categoryId: formCategoryId,
+          sku: formSku.trim().toUpperCase(),
+          barcode: formBarcode.trim() || null,
+          name: formName.trim(),
+          unitType: formUnitType,
+          allowDecimalQty: formAllowDecimal,
+          costPricePaise,
+          sellingPricePaise,
+          mrpPaise,
+          taxRateBps: Number(formTaxBps),
+          hsnCode: formHsn.trim(),
+          batchNo: formBatch.trim() || null,
+          lowStockThresholdOverride: overrideVal,
+        });
+      } else {
+        await inventoryApi.createProduct({
+          storeId: store.id,
+          categoryId: formCategoryId,
+          sku: formSku.trim().toUpperCase(),
+          barcode: formBarcode.trim() || null,
+          name: formName.trim(),
+          unitType: formUnitType,
+          allowDecimalQty: formAllowDecimal,
+          costPricePaise,
+          sellingPricePaise,
+          mrpPaise,
+          taxRateBps: Number(formTaxBps),
+          hsnCode: formHsn.trim(),
+          batchNo: formBatch.trim() || null,
+          lowStockThresholdOverride: overrideVal,
+          openingStockQty: Number(formOpeningQty || '0'),
+        });
+      }
+
+      toast.success(productDialog.editing ? 'Product updated' : 'Product added');
+      setProductDialog({ open: false, editing: null });
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to save product');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCreateCategory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!store?.id) return;
+    setSubmitting(true);
+    try {
+      const threshold = catThreshold.trim() ? Number.parseInt(catThreshold, 10) : null;
+      if (isStandalone) {
+        await posDb.categories.put({
+          id: crypto.randomUUID(),
+          storeId: store.id,
+          name: catName.trim(),
+          lowStockThreshold: threshold,
+        });
+      } else {
+        await inventoryApi.createCategory({
+          storeId: store.id,
+          name: catName.trim(),
+          lowStockThreshold: threshold,
+        });
+      }
+      toast.success(`Category "${catName}" created`);
+      setCatName('');
+      setCatDialogOpen(false);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to create category');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleLedgerSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!store?.id || !ledgerActionDialog.product) return;
+    const prod = ledgerActionDialog.product;
+    const numDelta = Number(deltaQty);
+    if (!Number.isFinite(numDelta) || numDelta === 0) {
+      toast.error('Enter a non-zero quantity');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      if (isStandalone) {
+        await posDb.products.update(prod.id, {
+          currentStockQty: Math.max(0, Number((prod.currentStockQty + numDelta).toFixed(3))),
+        });
+      } else {
+        await inventoryApi.addLedgerEntry({
+          storeId: store.id,
+          productId: prod.id,
+          deltaQty: deltaQty.trim(),
+          reason: ledgerActionDialog.mode,
+          note: ledgerNote.trim() || `${ledgerActionDialog.mode} via web`,
+          ...(ledgerActionDialog.mode === 'ADJUSTMENT' ? { managerPin } : {}),
+        });
+      }
+      toast.success('Stock ledger entry recorded');
+      setLedgerActionDialog({ open: false, product: null, mode: 'PURCHASE' });
+      setDeltaQty('');
+      setLedgerNote('');
+      setManagerPin('');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Stock ledger update failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function openHistory(prod: LocalProduct) {
+    setHistoryDrawer({ open: true, product: prod, loading: true, entries: [] });
+    if (isStandalone) {
+      setHistoryDrawer({ open: true, product: prod, loading: false, entries: [] });
+      return;
+    }
+    try {
+      const res = await inventoryApi.getLedger(prod.id);
+      setHistoryDrawer({ open: true, product: prod, loading: false, entries: res.entries });
+    } catch {
+      setHistoryDrawer((s) => ({ ...s, loading: false }));
+    }
+  }
+
+  async function handleCsvImport() {
+    if (!csvText.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await inventoryApi.importCsv(csvText);
+      toast.success(`Imported ${res.importedCount} product(s)`);
+      setCsvDialogOpen(false);
+      setCsvText('');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'CSV import failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleExportCsv() {
+    if (products.length === 0) return;
+    const headers = [
+      'sku',
+      'barcode',
+      'name',
+      'category',
+      'unitType',
+      'costPricePaise',
+      'sellingPricePaise',
+      'mrpPaise',
+      'taxRateBps',
+      'hsnCode',
+      'currentStockQty',
+    ];
+    const rows = products.map((p) =>
+      [
+        p.sku,
+        p.barcode ?? '',
+        `"${p.name.replace(/"/g, '""')}"`,
+        `"${p.categoryName.replace(/"/g, '""')}"`,
+        p.unitType,
+        p.costPricePaise,
+        p.sellingPricePaise,
+        p.mrpPaise,
+        p.taxRateBps,
+        p.hsnCode,
+        p.currentStockQty,
+      ].join(','),
+    );
+    const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'billix-inventory.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Toolbar matching inventory(stock)1.png */}
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t('inv.title')}</h1>
+          <p className="text-sm text-slate-500">
+            Append-only StockLedger tracking • {products.length} active SKU(s)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setCsvDialogOpen(true)}
+            disabled={!canManage || isStandalone}
+            className="h-9 rounded-xl bg-white text-xs font-semibold"
+          >
+            <Upload className="mr-1.5 h-3.5 w-3.5" /> Import
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            className="h-9 rounded-xl bg-white text-xs font-semibold"
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" /> Export
+          </Button>
+          {canManage && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCatDialogOpen(true)}
+                className="h-9 rounded-xl bg-white text-xs font-semibold"
+              >
+                + Category
+              </Button>
+              <Button
+                size="sm"
+                onClick={openNewProductDialog}
+                className="h-9 rounded-xl bg-[#222026] px-4 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> {t('inv.addProduct')}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Filters Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1 max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, SKU, or barcode..."
+              className="h-9 rounded-xl border-slate-200 pl-9 text-xs"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setLowStockOnly((v) => !v)}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+              lowStockOnly
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Low Stock Only
+          </button>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            className={`rounded-lg p-1.5 ${viewMode === 'grid' ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+            aria-label="Grid view"
+          >
+            <LayoutGrid className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            className={`rounded-lg p-1.5 ${viewMode === 'table' ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+            aria-label="Table view"
+          >
+            <List className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Product List */}
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-52 animate-pulse rounded-2xl bg-white" />
+          ))}
+        </div>
+      ) : filteredProducts.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
+          No products match the active filter.
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredProducts.map((prod) => {
+            const isLow = prod.currentStockQty <= prod.effectiveLowStockThreshold;
+            return (
+              <div
+                key={prod.id}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge
+                      variant="secondary"
+                      className={`rounded-full text-[11px] font-semibold ${
+                        prod.currentStockQty <= 0
+                          ? 'bg-rose-50 text-rose-700'
+                          : isLow
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      Qty: {prod.currentStockQty} {prod.unitType}
+                    </Badge>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      GST {(prod.taxRateBps / 100).toFixed(0)}%
+                    </span>
+                  </div>
+
+                  <h3 className="mt-2.5 line-clamp-2 text-sm font-bold text-slate-900">
+                    {prod.name}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {prod.categoryName} • {prod.sku}
+                  </p>
+
+                  <div className="mt-2.5 flex items-baseline gap-2">
+                    <span className="font-mono text-lg font-bold text-slate-900">
+                      {formatINR(prod.sellingPricePaise)}
+                    </span>
+                    {prod.mrpPaise > prod.sellingPricePaise && (
+                      <span className="font-mono text-xs text-slate-400 line-through">
+                        {formatINR(prod.mrpPaise)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Cost: {formatINR(prod.costPricePaise)} • Alert &le;{' '}
+                    {prod.effectiveLowStockThreshold}
+                    {prod.lowStockThresholdOverride !== null ? ' (override)' : ''}
+                  </p>
+                </div>
+
+                <div className="mt-4 grid grid-cols-4 gap-1.5 border-t border-slate-100 pt-3">
+                  {canManage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      title="Stock-In Purchase"
+                      onClick={() => {
+                        setDeltaQty('10');
+                        setLedgerNote('Purchase restock');
+                        setLedgerActionDialog({ open: true, product: prod, mode: 'PURCHASE' });
+                      }}
+                      className="h-8 rounded-lg px-1.5 text-[11px]"
+                    >
+                      <PackagePlus className="h-3.5 w-3.5 text-emerald-600" />
+                    </Button>
+                  )}
+                  {canManage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      title="PIN-Gated Stock Adjust"
+                      onClick={() => {
+                        setDeltaQty('-1');
+                        setLedgerNote('Damaged / Audit adjustment');
+                        setManagerPin('');
+                        setLedgerActionDialog({ open: true, product: prod, mode: 'ADJUSTMENT' });
+                      }}
+                      className="h-8 rounded-lg px-1.5 text-[11px]"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-amber-600" />
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    title="Stock Ledger History"
+                    onClick={() => void openHistory(prod)}
+                    className="h-8 rounded-lg px-1.5 text-[11px]"
+                  >
+                    <History className="h-3.5 w-3.5 text-[#344ABF]" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    title="Barcode Sticker"
+                    onClick={() => setBarcodeDialog({ open: true, product: prod })}
+                    className="h-8 rounded-lg px-1.5 text-[11px]"
+                  >
+                    <Barcode className="h-3.5 w-3.5 text-slate-700" />
+                  </Button>
+                  {canManage && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openEditProductDialog(prod)}
+                      className="col-span-4 mt-1 h-7 rounded-lg text-[11px] text-slate-600 hover:bg-slate-100"
+                    >
+                      <Edit3 className="mr-1 h-3 w-3" /> Edit Details
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead className="text-right">Cost</TableHead>
+                <TableHead className="text-right">Selling</TableHead>
+                <TableHead className="text-right">Stock</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredProducts.map((prod) => (
+                <TableRow key={prod.id}>
+                  <TableCell>
+                    <p className="font-semibold text-slate-900">{prod.name}</p>
+                    <p className="font-mono text-xs text-slate-400">
+                      {prod.sku} {prod.barcode ? `• ${prod.barcode}` : ''}
+                    </p>
+                  </TableCell>
+                  <TableCell className="text-xs">{prod.categoryName}</TableCell>
+                  <TableCell className="text-right font-mono text-xs">
+                    {formatINR(prod.costPricePaise)}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs font-bold">
+                    {formatINR(prod.sellingPricePaise)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Badge
+                      variant="secondary"
+                      className={
+                        prod.currentStockQty <= prod.effectiveLowStockThreshold
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }
+                    >
+                      {prod.currentStockQty} {prod.unitType}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="sm" onClick={() => void openHistory(prod)}>
+                        <History className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setBarcodeDialog({ open: true, product: prod })}
+                      >
+                        <Barcode className="h-4 w-4" />
+                      </Button>
+                      {canManage && (
+                        <Button variant="ghost" size="sm" onClick={() => openEditProductDialog(prod)}>
+                          <Edit3 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {/* Create / Edit Product Modal */}
+      <Dialog
+        open={productDialog.open}
+        onOpenChange={(open) => setProductDialog((s) => ({ ...s, open }))}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {productDialog.editing ? 'Edit Product Metadata' : 'Add New Product'}
+            </DialogTitle>
+            <DialogDescription>
+              Stock quantities are always managed via append-only StockLedger entries.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveProduct} className="grid gap-3.5 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
+              <Label className="text-xs">Product Name *</Label>
+              <Input required value={formName} onChange={(e) => setFormName(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Category *</Label>
+              <select
+                required
+                value={formCategoryId}
+                onChange={(e) => setFormCategoryId(e.target.value)}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">SKU *</Label>
+              <Input required value={formSku} onChange={(e) => setFormSku(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Barcode (EAN-13 / Code128)</Label>
+              <Input value={formBarcode} onChange={(e) => setFormBarcode(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Unit &amp; Decimal</Label>
+              <div className="flex gap-2">
+                <select
+                  value={formUnitType}
+                  onChange={(e) => setFormUnitType(e.target.value as UnitType)}
+                  className="h-10 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="pcs">pcs</option>
+                  <option value="kg">kg</option>
+                  <option value="L">L</option>
+                  <option value="m">m</option>
+                </select>
+                <label className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={formAllowDecimal}
+                    onChange={(e) => setFormAllowDecimal(e.target.checked)}
+                  />
+                  Loose/Dec
+                </label>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Cost Price (₹) *</Label>
+              <Input
+                required
+                type="number"
+                step="0.01"
+                value={formCost}
+                onChange={(e) => setFormCost(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Selling Price (₹) *</Label>
+              <Input
+                required
+                type="number"
+                step="0.01"
+                value={formSelling}
+                onChange={(e) => setFormSelling(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">MRP (₹) *</Label>
+              <Input
+                required
+                type="number"
+                step="0.01"
+                value={formMrp}
+                onChange={(e) => setFormMrp(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">GST Slab</Label>
+              <select
+                value={formTaxBps}
+                onChange={(e) => setFormTaxBps(e.target.value)}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {GST_SLABS_BPS.map((bps) => (
+                  <option key={bps} value={bps}>
+                    {(bps / 100).toFixed(0)}% GST
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">HSN Code *</Label>
+              <Input required value={formHsn} onChange={(e) => setFormHsn(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Low-Stock Override (Optional)</Label>
+              <Input
+                type="number"
+                placeholder="Uses category default"
+                value={formLowStockOverride}
+                onChange={(e) => setFormLowStockOverride(e.target.value)}
+              />
+            </div>
+            {!productDialog.editing && (
+              <div className="space-y-1">
+                <Label className="text-xs">Opening Stock Qty</Label>
+                <Input
+                  type="number"
+                  step="0.001"
+                  value={formOpeningQty}
+                  onChange={(e) => setFormOpeningQty(e.target.value)}
+                />
+              </div>
+            )}
+            <DialogFooter className="sm:col-span-2 pt-2">
+              <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#344ABF]">
+                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {productDialog.editing ? 'Save Changes' : 'Create Product'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* New Category Modal */}
+      <Dialog open={catDialogOpen} onOpenChange={setCatDialogOpen}>
+        <DialogContent className="sm:max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>New Category</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateCategory} className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Category Name *</Label>
+              <Input required value={catName} onChange={(e) => setCatName(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Default Low-Stock Threshold</Label>
+              <Input
+                type="number"
+                value={catThreshold}
+                onChange={(e) => setCatThreshold(e.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#222026]">
+              Create Category
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Stock-In / PIN-Gated Adjustment Modal */}
+      <Dialog
+        open={ledgerActionDialog.open}
+        onOpenChange={(open) => setLedgerActionDialog((s) => ({ ...s, open }))}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {ledgerActionDialog.mode === 'PURCHASE'
+                ? 'Stock-In (Purchase)'
+                : 'Stock Adjustment (Manager PIN)'}
+            </DialogTitle>
+            <DialogDescription>{ledgerActionDialog.product?.name}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleLedgerSubmit} className="space-y-3.5">
+            <div className="space-y-1">
+              <Label className="text-xs">
+                Quantity Delta ({ledgerActionDialog.mode === 'PURCHASE' ? 'positive' : '+/-'})
+              </Label>
+              <Input
+                required
+                type="number"
+                step="0.001"
+                value={deltaQty}
+                onChange={(e) => setDeltaQty(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Reason / Note</Label>
+              <Input
+                required
+                value={ledgerNote}
+                onChange={(e) => setLedgerNote(e.target.value)}
+              />
+            </div>
+            {ledgerActionDialog.mode === 'ADJUSTMENT' && (
+              <div className="space-y-1">
+                <Label className="text-xs">Manager PIN *</Label>
+                <Input
+                  required
+                  type="password"
+                  maxLength={6}
+                  placeholder="4–6 digit Manager PIN"
+                  value={managerPin}
+                  onChange={(e) => setManagerPin(e.target.value)}
+                />
+              </div>
+            )}
+            <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#344ABF]">
+              Append StockLedger Entry
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Stock Ledger History Drawer */}
+      <Sheet
+        open={historyDrawer.open}
+        onOpenChange={(open) => setHistoryDrawer((s) => ({ ...s, open }))}
+      >
+        <SheetContent className="w-full sm:max-w-md overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>Stock Ledger: {historyDrawer.product?.name}</SheetTitle>
+          </SheetHeader>
+          <div className="mt-4 space-y-2.5">
+            {historyDrawer.loading ? (
+              <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+            ) : historyDrawer.entries.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-400">
+                No server ledger entries loaded for this item.
+              </p>
+            ) : (
+              historyDrawer.entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-slate-800">{entry.reason}</p>
+                    <p className="text-slate-500">{entry.note || 'Ledger update'}</p>
+                    <p className="text-[10px] text-slate-400">
+                      {new Date(entry.createdAt).toLocaleString('en-IN')} • {entry.creator.name}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono text-sm font-bold ${
+                      entry.deltaQty >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
+                  >
+                    {entry.deltaQty >= 0 ? `+${entry.deltaQty}` : entry.deltaQty}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Printable Barcode Sticker Modal */}
+      <Dialog
+        open={barcodeDialog.open}
+        onOpenChange={(open) => setBarcodeDialog((s) => ({ ...s, open }))}
+      >
+        <DialogContent className="sm:max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Printable Barcode Sticker</DialogTitle>
+          </DialogHeader>
+          {barcodeDialog.product && (
+            <div className="flex flex-col items-center space-y-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+              <p className="text-xs font-bold uppercase text-slate-500">{store?.name}</p>
+              <p className="text-sm font-bold text-slate-900">{barcodeDialog.product.name}</p>
+              <BarcodeSvg
+                value={barcodeDialog.product.barcode || barcodeDialog.product.sku}
+              />
+              <p className="font-mono text-xs text-slate-600">
+                {barcodeDialog.product.barcode || barcodeDialog.product.sku}
+              </p>
+              <p className="font-mono text-base font-bold text-slate-900">
+                MRP {formatINR(barcodeDialog.product.mrpPaise)} • Sale{' '}
+                {formatINR(barcodeDialog.product.sellingPricePaise)}
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => window.print()}
+              className="w-full rounded-xl bg-[#222026]"
+            >
+              <Printer className="mr-2 h-4 w-4" /> Print Sticker Sheet
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* CSV Import Modal */}
+      <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
+        <DialogContent className="sm:max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Import Products via CSV</DialogTitle>
+            <DialogDescription>
+              Required headers: sku, name, category, sellingPricePaise, costPricePaise, hsnCode
+            </DialogDescription>
+          </DialogHeader>
+          <textarea
+            rows={7}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder="sku,name,category,costPricePaise,sellingPricePaise,hsnCode,openingStockQty"
+            className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs"
+          />
+          <DialogFooter>
+            <Button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleCsvImport()}
+              className="w-full rounded-xl bg-[#344ABF]"
+            >
+              Import CSV Rows
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+export default function InventoryPage() {
+  return (
+    <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl bg-white" />}>
+      <InventoryContent />
+    </Suspense>
+  );
+}
