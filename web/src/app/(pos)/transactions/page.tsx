@@ -9,7 +9,7 @@ import {
   Search,
   Share2,
 } from 'lucide-react';
-import { formatINR, toPaise, type PaymentMode } from '@billix/shared';
+import { formatINR, toPaise, voidInvoiceSchema, type PaymentMode } from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -81,6 +88,8 @@ export default function TransactionsPage() {
   const [returnReason, setReturnReason] = useState('');
   const [returnAmountRupees, setReturnAmountRupees] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [modalErrors, setModalErrors] = useState<Record<string, string>>({});
+  const [modalFormError, setModalFormError] = useState<string | null>(null);
 
   const loadInvoices = useCallback(async () => {
     if (!store?.id) return;
@@ -191,12 +200,19 @@ export default function TransactionsPage() {
   async function handleVoidInvoice(e: React.FormEvent) {
     e.preventDefault();
     if (!selected) return;
+    setModalFormError(null);
+    const parsed = voidInvoiceSchema.safeParse({
+      reason: voidReason.trim(),
+      managerPin: managerPin.trim(),
+    });
+    if (!parsed.success) {
+      setModalErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setModalErrors({});
     setSubmitting(true);
     try {
-      await billingApi.voidInvoice(selected.id, {
-        reason: voidReason.trim(),
-        managerPin,
-      });
+      await billingApi.voidInvoice(selected.id, parsed.data);
       toast.success(`Invoice ${selected.invoiceNumber} voided & stock reversed`);
       setVoidDialogOpen(false);
       setVoidReason('');
@@ -204,7 +220,12 @@ export default function TransactionsPage() {
       setSelected(null);
       await loadInvoices();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to void invoice');
+      if (err instanceof ApiError) {
+        setModalErrors(err.fieldErrors);
+        setModalFormError(err.message);
+      } else {
+        setModalFormError('Unable to void invoice');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -213,13 +234,23 @@ export default function TransactionsPage() {
   async function handleReturnInvoice(e: React.FormEvent) {
     e.preventDefault();
     if (!selected) return;
+    setModalFormError(null);
+    if (returnReason.trim().length < 3) {
+      setModalErrors({ reason: 'Return reason must be at least 3 characters' });
+      return;
+    }
+    if (!/^\d{4,6}$/.test(managerPin.trim())) {
+      setModalErrors({ managerPin: 'Manager PIN must be 4 to 6 digits' });
+      return;
+    }
+    setModalErrors({});
     setSubmitting(true);
     try {
       const refundAmountPaise = toPaise(returnAmountRupees);
       await billingApi.returnInvoice(selected.id, {
         reason: returnReason.trim(),
         refundAmountPaise,
-        managerPin,
+        managerPin: managerPin.trim(),
       });
       toast.success(`Credit note recorded for ${selected.invoiceNumber}`);
       setReturnDialogOpen(false);
@@ -229,7 +260,12 @@ export default function TransactionsPage() {
       setSelected(null);
       await loadInvoices();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to record return');
+      if (err instanceof ApiError) {
+        setModalErrors(err.fieldErrors);
+        setModalFormError(err.message);
+      } else {
+        setModalFormError('Unable to record return');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -355,10 +391,19 @@ export default function TransactionsPage() {
                   </p>
                 </div>
                 <div className="text-right pl-4">
-                  <p className="font-mono text-lg font-bold text-slate-900">
+                  <p className="font-mono text-lg font-bold tabular-nums text-slate-900">
                     {formatINR(inv.totalPaise)}
                   </p>
-                  <p className="text-[11px] font-semibold text-slate-500">{inv.paymentMode}</p>
+                  <Badge
+                    variant="secondary"
+                    className={
+                      inv.paymentMode === 'CASH'
+                        ? 'mt-1 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700'
+                        : 'mt-1 rounded-full bg-[#DBD3F5]/70 text-[10px] font-bold text-[#344ABF]'
+                    }
+                  >
+                    {inv.paymentMode === 'CASH' ? 'CASH' : 'QR (ONLINE)'}
+                  </Badge>
                 </div>
               </div>
             </button>
@@ -375,6 +420,58 @@ export default function TransactionsPage() {
 
           {selected && store && (
             <div className="mt-5 space-y-5">
+              <div className="rounded-2xl border border-slate-200 bg-[#F5F6FA] p-4 text-xs">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                  <span className="font-semibold text-slate-600">Tax &amp; Line Summary</span>
+                  <Badge
+                    className={
+                      selected.status === 'VOIDED'
+                        ? 'bg-rose-100 text-rose-800 hover:bg-rose-100'
+                        : selected.status === 'PARTIAL_RETURN'
+                          ? 'bg-amber-100 text-amber-800 hover:bg-amber-100'
+                          : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-100'
+                    }
+                  >
+                    {selected.status}
+                  </Badge>
+                </div>
+                <div className="mt-2.5 space-y-1.5 tabular-nums">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Taxable Subtotal</span>
+                    <span className="font-mono">{formatINR(selected.subtotalPaise)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>GST (CGST + SGST)</span>
+                    <span className="font-mono">{formatINR(selected.taxPaise)}</span>
+                  </div>
+                  {selected.discountPaise > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Discount</span>
+                      <span className="font-mono">-{formatINR(selected.discountPaise)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900">
+                    <span>Grand Total</span>
+                    <span className="font-mono">{formatINR(selected.totalPaise)}</span>
+                  </div>
+                </div>
+                {selected.creditNotes && selected.creditNotes.length > 0 && (
+                  <div className="mt-3 border-t border-slate-200 pt-2.5">
+                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                      Credit Notes / Reversals
+                    </p>
+                    {selected.creditNotes.map((cn) => (
+                      <div key={cn.id} className="flex justify-between text-[11px] text-rose-700">
+                        <span className="truncate">{cn.reason}</span>
+                        <span className="font-mono font-bold tabular-nums">
+                          -{formatINR(cn.refundAmountPaise)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <ThermalReceiptPreview
                 invoice={selected}
                 store={store}
@@ -435,6 +532,8 @@ export default function TransactionsPage() {
                     variant="outline"
                     onClick={() => {
                       setReturnAmountRupees((selected.totalPaise / 100).toFixed(2));
+                      setModalErrors({});
+                      setModalFormError(null);
                       setReturnDialogOpen(true);
                     }}
                     className="rounded-xl border-amber-300 text-xs font-semibold text-amber-800 hover:bg-amber-50"
@@ -444,7 +543,11 @@ export default function TransactionsPage() {
                   <Button
                     type="button"
                     variant="destructive"
-                    onClick={() => setVoidDialogOpen(true)}
+                    onClick={() => {
+                      setModalErrors({});
+                      setModalFormError(null);
+                      setVoidDialogOpen(true);
+                    }}
                     className="rounded-xl text-xs font-semibold"
                   >
                     <Ban className="mr-1.5 h-3.5 w-3.5" /> Void Invoice (PIN)
@@ -458,39 +561,55 @@ export default function TransactionsPage() {
 
       {/* Manager-PIN Void Modal */}
       <Dialog open={voidDialogOpen} onOpenChange={setVoidDialogOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
+        <DialogContent className="rounded-2xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Void Invoice {selected?.invoiceNumber}</DialogTitle>
             <DialogDescription>
               Reverses all sold items back into StockLedger and creates a CreditNote audit record.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleVoidInvoice} className="space-y-3.5">
+          {modalFormError && <InlineAlert variant="error" message={modalFormError} />}
+          <form noValidate onSubmit={handleVoidInvoice} className="space-y-3.5">
             <div className="space-y-1">
-              <Label className="text-xs">Void Reason *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Void Reason *</Label>
               <Input
-                required
-                minLength={3}
                 placeholder="Customer cancelled / Wrong billing"
                 value={voidReason}
-                onChange={(e) => setVoidReason(e.target.value)}
+                aria-invalid={Boolean(modalErrors.reason)}
+                onChange={(e) => {
+                  setVoidReason(e.target.value);
+                  if (modalErrors.reason) setModalErrors((p) => ({ ...p, reason: '' }));
+                }}
+                className={fieldInputClass(Boolean(modalErrors.reason), 'rounded-xl')}
               />
+              <FormFieldError error={modalErrors.reason} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Manager PIN *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Manager PIN *</Label>
               <Input
-                required
                 type="password"
+                inputMode="numeric"
                 maxLength={6}
                 placeholder="4–6 digit Manager PIN"
                 value={managerPin}
-                onChange={(e) => setManagerPin(e.target.value)}
+                aria-invalid={Boolean(modalErrors.managerPin)}
+                onChange={(e) => {
+                  setManagerPin(e.target.value);
+                  if (modalErrors.managerPin) setModalErrors((p) => ({ ...p, managerPin: '' }));
+                }}
+                className={fieldInputClass(Boolean(modalErrors.managerPin), 'rounded-xl font-mono')}
               />
+              <FormFieldError error={modalErrors.managerPin} />
             </div>
             <DialogFooter>
-              <Button type="submit" variant="destructive" disabled={submitting} className="w-full rounded-xl">
+              <SubmitButton
+                variant="destructive"
+                loading={submitting}
+                loadingText="Voiding..."
+                className="w-full rounded-xl"
+              >
                 Confirm Void &amp; Reverse Stock
-              </Button>
+              </SubmitButton>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -498,44 +617,53 @@ export default function TransactionsPage() {
 
       {/* Manager-PIN Partial Return Modal */}
       <Dialog open={returnDialogOpen} onOpenChange={setReturnDialogOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
+        <DialogContent className="rounded-2xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Credit Note / Return ({selected?.invoiceNumber})</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleReturnInvoice} className="space-y-3.5">
+          {modalFormError && <InlineAlert variant="error" message={modalFormError} />}
+          <form noValidate onSubmit={handleReturnInvoice} className="space-y-3.5">
             <div className="space-y-1">
-              <Label className="text-xs">Refund Amount (₹) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Refund Amount (₹) *</Label>
               <Input
-                required
                 type="number"
                 step="0.01"
                 value={returnAmountRupees}
                 onChange={(e) => setReturnAmountRupees(e.target.value)}
+                className="rounded-xl font-mono tabular-nums"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Reason *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Reason *</Label>
               <Input
-                required
-                minLength={3}
                 value={returnReason}
+                aria-invalid={Boolean(modalErrors.reason)}
                 onChange={(e) => setReturnReason(e.target.value)}
+                className={fieldInputClass(Boolean(modalErrors.reason), 'rounded-xl')}
               />
+              <FormFieldError error={modalErrors.reason} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Manager PIN *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Manager PIN *</Label>
               <Input
-                required
                 type="password"
+                inputMode="numeric"
                 maxLength={6}
                 value={managerPin}
+                aria-invalid={Boolean(modalErrors.managerPin)}
                 onChange={(e) => setManagerPin(e.target.value)}
+                className={fieldInputClass(Boolean(modalErrors.managerPin), 'rounded-xl font-mono')}
               />
+              <FormFieldError error={modalErrors.managerPin} />
             </div>
             <DialogFooter>
-              <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#344ABF]">
+              <SubmitButton
+                loading={submitting}
+                loadingText="Issuing..."
+                className="w-full rounded-xl bg-[#344ABF]"
+              >
                 Issue Credit Note
-              </Button>
+              </SubmitButton>
             </DialogFooter>
           </form>
         </DialogContent>
