@@ -6,11 +6,14 @@ import React, { useState } from 'react';
 import {
   BarChart3,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   LogOut,
   Menu,
   ReceiptText,
   RefreshCw,
+  Search,
   Settings,
   ShoppingCart,
   Wifi,
@@ -19,6 +22,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { CommandPalette } from '@/components/pos/CommandPalette';
 import { PosProvider, usePos } from '@/components/pos/PosContext';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -48,9 +52,11 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
     logout,
   } = usePos();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const navList = (onNavigate?: () => void) => (
-    <nav className="flex flex-1 flex-col gap-1.5">
+  const navList = (isCollapsed: boolean, onNavigate?: () => void) => (
+    <nav className="flex flex-1 flex-col gap-1.5" aria-label="POS primary navigation">
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -59,8 +65,10 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            title={isCollapsed ? t(item.labelKey) : undefined}
             className={cn(
-              'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all',
+              'group relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+              isCollapsed && 'justify-center px-2',
               active
                 ? 'bg-white text-[#222026] shadow-sm'
                 : 'text-slate-300 hover:bg-white/10 hover:text-white',
@@ -68,11 +76,14 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
           >
             <Icon
               className={cn(
-                'h-4 w-4 shrink-0',
+                'h-4 w-4 shrink-0 transition-colors',
                 active ? 'text-[#344ABF]' : 'text-slate-400 group-hover:text-white',
               )}
             />
-            <span>{t(item.labelKey)}</span>
+            {!isCollapsed && <span className="truncate">{t(item.labelKey)}</span>}
+            {!isCollapsed && active && (
+              <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#877FC1]" />
+            )}
           </Link>
         );
       })}
@@ -80,38 +91,65 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#f6f7f9] text-slate-900">
+    <div className="flex min-h-screen bg-[#F5F6FA] text-slate-900">
       {/* Persistent Dark Obsidian Sidebar matching analytics.png */}
-      <aside className="hidden w-60 shrink-0 p-3 lg:flex">
-        <div className="flex w-full flex-col justify-between rounded-[22px] bg-[#222026] p-4 text-white shadow-xl shadow-slate-900/10">
-          <div className="space-y-6">
-            <Link href="/dashboard" className="flex items-center gap-2.5 px-2 pt-1">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#877FC1] font-bold text-white">
-                BX
-              </div>
-              <div>
-                <p className="text-base font-bold tracking-tight text-white">Bill-X</p>
-                <p className="text-[11px] text-slate-400">Retail POS</p>
-              </div>
-            </Link>
+      <aside
+        className={cn(
+          'hidden shrink-0 p-3 transition-all duration-200 lg:flex',
+          collapsed ? 'w-[84px]' : 'w-60',
+        )}
+      >
+        <div className="flex w-full flex-col justify-between rounded-[22px] bg-[#222026] p-3.5 text-white shadow-xl shadow-slate-900/10">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between px-1 pt-1">
+              <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#877FC1] font-bold text-white shadow-sm">
+                  BX
+                </div>
+                {!collapsed && (
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-bold tracking-tight text-white">Bill-X</p>
+                    <p className="truncate text-[11px] text-slate-400">Retail POS</p>
+                  </div>
+                )}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setCollapsed((c) => !c)}
+                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white xl:inline-flex"
+              >
+                {collapsed ? (
+                  <ChevronRight className="h-4 w-4" />
+                ) : (
+                  <ChevronLeft className="h-4 w-4" />
+                )}
+              </button>
+            </div>
 
-            {navList()}
+            {navList(collapsed)}
           </div>
 
-          <div className="space-y-3 border-t border-white/10 pt-4">
-            <div className="rounded-xl bg-white/5 px-3 py-2.5">
-              <p className="truncate text-xs font-semibold text-white">
-                {user?.name || 'Operator'}
-              </p>
-              <p className="truncate text-[11px] text-slate-400">{user?.email || ''}</p>
-            </div>
+          <div className="space-y-2.5 border-t border-white/10 pt-3.5">
+            {!collapsed && (
+              <div className="rounded-xl bg-white/5 px-3 py-2.5">
+                <p className="truncate text-xs font-semibold text-white">
+                  {user?.name || 'Operator'}
+                </p>
+                <p className="truncate text-[11px] text-slate-400">{user?.email || ''}</p>
+              </div>
+            )}
             <button
               type="button"
               onClick={logout}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+              title={t('nav.logout')}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white',
+                collapsed && 'justify-center px-2',
+              )}
             >
-              <LogOut className="h-4 w-4 text-slate-400" />
-              {t('nav.logout')}
+              <LogOut className="h-4 w-4 shrink-0 text-slate-400" />
+              {!collapsed && <span>{t('nav.logout')}</span>}
             </button>
           </div>
         </div>
@@ -120,10 +158,15 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-md lg:px-7">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="rounded-xl lg:hidden">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Open menu"
+                  className="rounded-xl lg:hidden"
+                >
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
@@ -136,7 +179,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
                       </div>
                       <span className="text-base font-bold">Bill-X POS</span>
                     </div>
-                    {navList(() => setMobileOpen(false))}
+                    {navList(false, () => setMobileOpen(false))}
                   </div>
                   <button
                     type="button"
@@ -150,12 +193,12 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
               </SheetContent>
             </Sheet>
 
-            <div>
+            <div className="min-w-0">
               {loading ? (
-                <div className="h-5 w-40 animate-pulse rounded bg-slate-200" />
+                <div className="h-5 w-40 animate-pulse rounded-lg bg-slate-200" />
               ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900 sm:text-base">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-bold text-slate-900 sm:text-base">
                     {store?.name || 'Billix Store'}
                   </span>
                   <Badge
@@ -165,7 +208,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
                     {terminalCode}
                   </Badge>
                   {user?.role && (
-                    <Badge className="hidden rounded-full bg-[#DBD3F5]/60 text-[11px] font-semibold text-[#344ABF] hover:bg-[#DBD3F5]/60 sm:inline-flex">
+                    <Badge className="hidden rounded-full bg-[#DBD3F5]/70 text-[11px] font-semibold text-[#344ABF] hover:bg-[#DBD3F5]/70 sm:inline-flex">
                       {user.role}
                     </Badge>
                   )}
@@ -174,7 +217,19 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-[#F5F6FA] px-3 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800 md:inline-flex"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Quick jump</span>
+              <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                Ctrl K
+              </kbd>
+            </button>
+
             <button
               type="button"
               onClick={() => void triggerSync()}
@@ -192,10 +247,14 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
               {syncing ? (
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
               ) : isOnline && !isStandalone ? (
-                <Wifi className="h-3.5 w-3.5" />
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
+                </span>
               ) : (
                 <WifiOff className="h-3.5 w-3.5" />
               )}
+              {isOnline && !isStandalone && !syncing && <Wifi className="hidden h-3.5 w-3.5 sm:inline" />}
               <span>
                 {isStandalone
                   ? t('status.standalone')
@@ -204,7 +263,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
                     : t('status.offline')}
               </span>
               {pendingSyncCount > 0 && (
-                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
                   {pendingSyncCount}
                 </span>
               )}
@@ -228,16 +287,27 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             <div className="space-y-6">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-28 animate-pulse rounded-2xl bg-white p-5 shadow-sm" />
+                  <div
+                    key={i}
+                    className="h-28 animate-pulse rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm"
+                  >
+                    <div className="h-3 w-24 rounded bg-slate-100" />
+                    <div className="mt-4 h-7 w-32 rounded-lg bg-slate-200" />
+                  </div>
                 ))}
               </div>
-              <div className="h-80 animate-pulse rounded-2xl bg-white shadow-sm" />
+              <div className="grid gap-4 lg:grid-cols-12">
+                <div className="h-72 animate-pulse rounded-2xl border border-slate-200/70 bg-white shadow-sm lg:col-span-8" />
+                <div className="h-72 animate-pulse rounded-2xl border border-slate-200/70 bg-white shadow-sm lg:col-span-4" />
+              </div>
             </div>
           ) : (
             children
           )}
         </main>
       </div>
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }
