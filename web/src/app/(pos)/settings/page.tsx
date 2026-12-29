@@ -13,11 +13,26 @@ import {
   Upload,
   UserPlus,
 } from 'lucide-react';
-import type { BillPaperWidth, SupportedLanguage, TaxMode, UserProfileDTO } from '@billix/shared';
+import {
+  setManagerPinSchema,
+  staffProfileCreateSchema,
+  storeUpdateSchema,
+  type BillPaperWidth,
+  type SupportedLanguage,
+  type TaxMode,
+  type UserProfileDTO,
+} from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -108,6 +123,11 @@ export default function SettingsPage() {
 
   const [saving, setSaving] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
+  const [profileFormError, setProfileFormError] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [staffErrors, setStaffErrors] = useState<Record<string, string>>({});
   const canManage = user?.role === 'OWNER' || user?.role === 'MANAGER';
 
   useEffect(() => {
@@ -154,9 +174,8 @@ export default function SettingsPage() {
     void loadAux();
   }, [loadAux]);
 
-  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || isStandalone) return;
+  async function uploadLogoFile(file: File) {
+    if (isStandalone) return;
     setSaving(true);
     try {
       const presign = await storageApi.presignUpload({
@@ -182,9 +201,29 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadLogoFile(file);
+  }
+
   async function handleSaveStoreProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!store) return;
+    setProfileFormError(null);
+    const parsed = storeUpdateSchema.safeParse({
+      name: storeName,
+      address: storeAddress,
+      phone: storePhone,
+      upiVpa: storeUpi,
+      gstin: storeGstin.trim() ? storeGstin.trim().toUpperCase() : null,
+      taxMode,
+    });
+    if (!parsed.success) {
+      setProfileErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setProfileErrors({});
     setSaving(true);
     try {
       if (isStandalone) {
@@ -194,28 +233,33 @@ export default function SettingsPage() {
           key: 'standalone_store',
           value: {
             ...current,
-            name: storeName,
-            address: storeAddress,
-            phone: storePhone,
-            upiVpa: storeUpi,
-            gstin: storeGstin.trim() || null,
+            name: parsed.data.name ?? storeName,
+            address: parsed.data.address ?? storeAddress,
+            phone: parsed.data.phone ?? storePhone,
+            upiVpa: parsed.data.upiVpa ?? storeUpi,
+            gstin: parsed.data.gstin ?? null,
             taxMode,
           },
         });
       } else {
         await storeApi.update({
-          name: storeName,
-          address: storeAddress,
-          phone: storePhone,
-          upiVpa: storeUpi,
-          gstin: storeGstin.trim() ? storeGstin.trim().toUpperCase() : null,
+          name: parsed.data.name,
+          address: parsed.data.address,
+          phone: parsed.data.phone,
+          upiVpa: parsed.data.upiVpa,
+          gstin: parsed.data.gstin ?? null,
           taxMode,
         });
       }
       toast.success('Store profile saved');
       await refreshSession();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to save store profile');
+      if (err instanceof ApiError) {
+        setProfileErrors(err.fieldErrors);
+        setProfileFormError(err.message);
+      } else {
+        setProfileFormError('Unable to save store profile');
+      }
     } finally {
       setSaving(false);
     }
@@ -272,21 +316,32 @@ export default function SettingsPage() {
 
   async function handleAddStaff(e: React.FormEvent) {
     e.preventDefault();
+    const parsed = staffProfileCreateSchema.safeParse({
+      name: newStaffName,
+      email: newStaffEmail,
+      role: newStaffRole,
+      ...(newStaffRole === 'MANAGER' && newStaffPin ? { managerPin: newStaffPin } : {}),
+    });
+    if (!parsed.success) {
+      setStaffErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setStaffErrors({});
     setSaving(true);
     try {
-      await staffApi.create({
-        name: newStaffName,
-        email: newStaffEmail,
-        role: newStaffRole,
-        ...(newStaffRole === 'MANAGER' && newStaffPin ? { managerPin: newStaffPin } : {}),
-      });
+      await staffApi.create(parsed.data);
       toast.success('Staff member added');
       setNewStaffName('');
       setNewStaffEmail('');
       setNewStaffPin('');
       await loadAux();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to add staff');
+      if (err instanceof ApiError) {
+        setStaffErrors(err.fieldErrors);
+        toast.error(err.message);
+      } else {
+        toast.error('Unable to add staff');
+      }
     } finally {
       setSaving(false);
     }
@@ -294,13 +349,19 @@ export default function SettingsPage() {
 
   async function handleSetMyPin(e: React.FormEvent) {
     e.preventDefault();
+    const parsed = setManagerPinSchema.safeParse({ pin: myPin });
+    if (!parsed.success) {
+      setPinError(parsed.error.issues[0]?.message || 'Manager PIN must be 4 to 6 digits');
+      return;
+    }
+    setPinError(null);
     setSavingPin(true);
     try {
-      await authApi.setPin(myPin);
+      await authApi.setPin(parsed.data.pin);
       setMyPin('');
       toast.success('Manager PIN updated');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to update Manager PIN');
+      setPinError(err instanceof ApiError ? err.message : 'Unable to update Manager PIN');
     } finally {
       setSavingPin(false);
     }
@@ -538,8 +599,25 @@ export default function SettingsPage() {
               <CardTitle className="text-lg font-bold">Store Profile &amp; S3 Logo</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="flex items-center gap-4 rounded-2xl bg-[#f6f7f9] p-4">
-                <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void uploadLogoFile(file);
+                }}
+                className={`flex items-center gap-4 rounded-2xl border-2 border-dashed p-4 transition-colors ${
+                  dragActive
+                    ? 'border-[#344ABF] bg-indigo-50/70'
+                    : 'border-slate-200 bg-[#F5F6FA]'
+                }`}
+              >
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white">
                   {logoPreviewUrl ? (
                     <img src={logoPreviewUrl} alt="Store Logo" className="h-full w-full object-contain" />
                   ) : (
@@ -547,7 +625,9 @@ export default function SettingsPage() {
                   )}
                 </div>
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-slate-800">Store Logo (PNG/JPG/WEBP ≤ 5 MB)</p>
+                  <p className="text-xs font-bold text-slate-800">
+                    Drag &amp; drop Store Logo or browse (PNG/JPG/WEBP ≤ 5 MB)
+                  </p>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -558,42 +638,79 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <form onSubmit={handleSaveStoreProfile} className="grid gap-4 sm:grid-cols-2">
+              {profileFormError && <InlineAlert variant="error" message={profileFormError} />}
+              <form noValidate onSubmit={handleSaveStoreProfile} className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1 sm:col-span-2">
-                  <Label className="text-xs">Store Name</Label>
-                  <Input required value={storeName} onChange={(e) => setStoreName(e.target.value)} />
+                  <Label className="text-xs font-semibold text-slate-700">Store Name</Label>
+                  <Input
+                    value={storeName}
+                    aria-invalid={Boolean(profileErrors.name)}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    className={fieldInputClass(Boolean(profileErrors.name), 'rounded-xl')}
+                  />
+                  <FormFieldError error={profileErrors.name} />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label className="text-xs">Address</Label>
-                  <Input required value={storeAddress} onChange={(e) => setStoreAddress(e.target.value)} />
+                  <Label className="text-xs font-semibold text-slate-700">Address</Label>
+                  <Input
+                    value={storeAddress}
+                    aria-invalid={Boolean(profileErrors.address)}
+                    onChange={(e) => setStoreAddress(e.target.value)}
+                    className={fieldInputClass(Boolean(profileErrors.address), 'rounded-xl')}
+                  />
+                  <FormFieldError error={profileErrors.address} />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Phone</Label>
-                  <Input required value={storePhone} onChange={(e) => setStorePhone(e.target.value)} />
+                  <Label className="text-xs font-semibold text-slate-700">Phone</Label>
+                  <Input
+                    value={storePhone}
+                    aria-invalid={Boolean(profileErrors.phone)}
+                    onChange={(e) => setStorePhone(e.target.value)}
+                    className={fieldInputClass(Boolean(profileErrors.phone), 'rounded-xl tabular-nums')}
+                  />
+                  <FormFieldError error={profileErrors.phone} />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">UPI VPA</Label>
-                  <Input required value={storeUpi} onChange={(e) => setStoreUpi(e.target.value)} />
+                  <Label className="text-xs font-semibold text-slate-700">UPI VPA</Label>
+                  <Input
+                    value={storeUpi}
+                    aria-invalid={Boolean(profileErrors.upiVpa)}
+                    onChange={(e) => setStoreUpi(e.target.value)}
+                    className={fieldInputClass(Boolean(profileErrors.upiVpa), 'rounded-xl')}
+                  />
+                  <FormFieldError error={profileErrors.upiVpa} />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">GSTIN</Label>
-                  <Input value={storeGstin} onChange={(e) => setStoreGstin(e.target.value.toUpperCase())} />
+                  <Label className="text-xs font-semibold text-slate-700">GSTIN</Label>
+                  <Input
+                    value={storeGstin}
+                    maxLength={15}
+                    aria-invalid={Boolean(profileErrors.gstin)}
+                    onChange={(e) => setStoreGstin(e.target.value.toUpperCase())}
+                    className={fieldInputClass(Boolean(profileErrors.gstin), 'rounded-xl font-mono uppercase')}
+                  />
+                  <FormFieldError error={profileErrors.gstin} />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Tax Mode</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Tax Mode</Label>
                   <select
                     value={taxMode}
                     onChange={(e) => setTaxMode(e.target.value as TaxMode)}
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-background px-3 text-sm"
                   >
                     <option value="INCLUSIVE">Tax Inclusive (MRP)</option>
                     <option value="EXCLUSIVE">Tax Exclusive (+GST)</option>
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <Button type="submit" disabled={saving || !canManage} className="rounded-xl bg-[#222026]">
+                  <SubmitButton
+                    loading={saving}
+                    disabled={!canManage}
+                    loadingText="Saving..."
+                    className="rounded-xl bg-[#222026] text-white"
+                  >
                     Save Store Profile
-                  </Button>
+                  </SubmitButton>
                 </div>
               </form>
             </CardContent>
@@ -644,19 +761,29 @@ export default function SettingsPage() {
                 <CardTitle className="text-base font-bold">Set / Update My Manager PIN</CardTitle>
               </CardHeader>
               <CardContent>
-                <form onSubmit={handleSetMyPin} className="space-y-3">
+                <form noValidate onSubmit={handleSetMyPin} className="space-y-3">
                   <Input
-                    required
                     type="password"
-                    minLength={4}
+                    inputMode="numeric"
                     maxLength={6}
                     placeholder="4–6 digit numeric PIN"
                     value={myPin}
-                    onChange={(e) => setMyPin(e.target.value)}
+                    aria-invalid={Boolean(pinError)}
+                    onChange={(e) => {
+                      setMyPin(e.target.value);
+                      if (pinError) setPinError(null);
+                    }}
+                    className={fieldInputClass(Boolean(pinError), 'rounded-xl font-mono')}
                   />
-                  <Button type="submit" disabled={savingPin || isStandalone} className="w-full rounded-xl bg-[#222026]">
+                  <FormFieldError error={pinError} />
+                  <SubmitButton
+                    loading={savingPin}
+                    disabled={isStandalone}
+                    loadingText="Updating PIN..."
+                    className="w-full rounded-xl bg-[#222026] text-white"
+                  >
                     <KeyRound className="mr-2 h-4 w-4" /> Update Manager PIN
-                  </Button>
+                  </SubmitButton>
                 </form>
               </CardContent>
             </Card>
@@ -666,31 +793,42 @@ export default function SettingsPage() {
                 <CardTitle className="text-base font-bold">Staff Accounts (RBAC)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <form onSubmit={handleAddStaff} className="grid gap-2.5 sm:grid-cols-4">
-                  <Input
-                    required
-                    placeholder="Name"
-                    value={newStaffName}
-                    onChange={(e) => setNewStaffName(e.target.value)}
-                  />
-                  <Input
-                    required
-                    type="email"
-                    placeholder="Email"
-                    value={newStaffEmail}
-                    onChange={(e) => setNewStaffEmail(e.target.value)}
-                  />
-                  <select
-                    value={newStaffRole}
-                    onChange={(e) => setNewStaffRole(e.target.value as 'MANAGER' | 'CASHIER')}
-                    className="h-10 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="CASHIER">CASHIER</option>
-                    <option value="MANAGER">MANAGER</option>
-                  </select>
-                  <Button type="submit" disabled={saving || isStandalone} className="rounded-xl bg-[#344ABF]">
-                    <UserPlus className="mr-1 h-4 w-4" /> Add
-                  </Button>
+                <form noValidate onSubmit={handleAddStaff} className="space-y-2">
+                  <div className="grid gap-2.5 sm:grid-cols-4">
+                    <Input
+                      placeholder="Name"
+                      value={newStaffName}
+                      aria-invalid={Boolean(staffErrors.name)}
+                      onChange={(e) => setNewStaffName(e.target.value)}
+                      className={fieldInputClass(Boolean(staffErrors.name), 'rounded-xl')}
+                    />
+                    <Input
+                      type="email"
+                      placeholder="Email"
+                      value={newStaffEmail}
+                      aria-invalid={Boolean(staffErrors.email)}
+                      onChange={(e) => setNewStaffEmail(e.target.value)}
+                      className={fieldInputClass(Boolean(staffErrors.email), 'rounded-xl')}
+                    />
+                    <select
+                      value={newStaffRole}
+                      onChange={(e) => setNewStaffRole(e.target.value as 'MANAGER' | 'CASHIER')}
+                      className="h-10 rounded-xl border border-slate-200 bg-background px-2 text-xs"
+                    >
+                      <option value="CASHIER">CASHIER</option>
+                      <option value="MANAGER">MANAGER</option>
+                    </select>
+                    <SubmitButton
+                      loading={saving}
+                      disabled={isStandalone}
+                      className="rounded-xl bg-[#344ABF] text-white"
+                    >
+                      <UserPlus className="mr-1 h-4 w-4" /> Add
+                    </SubmitButton>
+                  </div>
+                  {(staffErrors.name || staffErrors.email) && (
+                    <FormFieldError error={staffErrors.name || staffErrors.email} />
+                  )}
                 </form>
 
                 <div className="space-y-2">

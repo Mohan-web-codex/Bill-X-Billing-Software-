@@ -11,7 +11,7 @@ import {
   Receipt,
   UserPlus,
 } from 'lucide-react';
-import { formatINR, toPaise } from '@billix/shared';
+import { customerCreateSchema, formatINR, toPaise } from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -88,6 +95,8 @@ export default function OperationsPage() {
   const [khataAmountRupees, setKhataAmountRupees] = useState('');
   const [khataNote, setKhataNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [custErrors, setCustErrors] = useState<Record<string, string>>({});
+  const [custFormError, setCustFormError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!store?.id) return;
@@ -187,21 +196,32 @@ export default function OperationsPage() {
   async function handleCreateCustomer(e: React.FormEvent) {
     e.preventDefault();
     if (!store?.id) return;
+    setCustFormError(null);
+    const parsed = customerCreateSchema.safeParse({
+      storeId: store.id,
+      name: custName.trim(),
+      phone: custPhone.trim(),
+    });
+    if (!parsed.success) {
+      setCustErrors(extractZodFieldErrors(parsed.error));
+      return;
+    }
+    setCustErrors({});
     setSubmitting(true);
     try {
       if (isStandalone) {
         await posDb.customers.put({
           id: crypto.randomUUID(),
           storeId: store.id,
-          name: custName.trim(),
-          phone: custPhone.trim(),
+          name: parsed.data.name,
+          phone: parsed.data.phone,
           creditBalancePaise: 0,
         } satisfies LocalCustomer);
       } else {
         await opsApi.createCustomer({
           storeId: store.id,
-          name: custName.trim(),
-          phone: custPhone.trim(),
+          name: parsed.data.name,
+          phone: parsed.data.phone,
         });
       }
       toast.success('Customer added');
@@ -210,7 +230,12 @@ export default function OperationsPage() {
       setNewCustomerOpen(false);
       await loadAll();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to add customer');
+      if (err instanceof ApiError) {
+        setCustErrors(err.fieldErrors);
+        setCustFormError(err.message);
+      } else {
+        setCustFormError('Unable to add customer');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -302,27 +327,27 @@ export default function OperationsPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl bg-[#f6f7f9] p-3.5">
+                    <div className="rounded-xl bg-[#F5F6FA] p-3.5">
                       <p className="text-xs text-slate-500">Opening Float</p>
-                      <p className="font-mono text-lg font-bold">
+                      <p className="font-mono text-lg font-bold tabular-nums">
                         {formatINR(currentShift.openingCashPaise)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-[#f6f7f9] p-3.5">
+                    <div className="rounded-xl bg-[#F5F6FA] p-3.5">
                       <p className="text-xs text-slate-500">Cash Sales</p>
-                      <p className="font-mono text-lg font-bold">
+                      <p className="font-mono text-lg font-bold tabular-nums">
                         {formatINR(currentShift.cashSalesPaise ?? 0)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-[#f6f7f9] p-3.5">
+                    <div className="rounded-xl bg-[#F5F6FA] p-3.5">
                       <p className="text-xs text-slate-500">QR (Online) Sales</p>
-                      <p className="font-mono text-lg font-bold">
+                      <p className="font-mono text-lg font-bold tabular-nums">
                         {formatINR(currentShift.qrSalesPaise ?? 0)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-[#222026] p-3.5 text-white">
                       <p className="text-xs text-slate-300">Expected Drawer Cash</p>
-                      <p className="font-mono text-lg font-bold">
+                      <p className="font-mono text-lg font-bold tabular-nums">
                         {formatINR(currentShift.expectedCashPaise)}
                       </p>
                     </div>
@@ -388,30 +413,45 @@ export default function OperationsPage() {
                 <CardTitle className="text-base font-bold">Recent Z-Reports</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5">
-                {shiftHistory.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center justify-between rounded-xl bg-[#f6f7f9] px-4 py-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        Closed {s.closedAt ? new Date(s.closedAt).toLocaleString('en-IN') : ''}
-                      </p>
-                      <p className="text-slate-500">
-                        Opening: {formatINR(s.openingCashPaise)} • Expected:{' '}
-                        {formatINR(s.expectedCashPaise)}
-                      </p>
+                {shiftHistory.map((s) => {
+                  const variance = (s.countedCashPaise ?? 0) - s.expectedCashPaise;
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F6FA] px-4 py-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          Closed {s.closedAt ? new Date(s.closedAt).toLocaleString('en-IN') : ''}
+                        </p>
+                        <p className="font-mono tabular-nums text-slate-500">
+                          Opening: {formatINR(s.openingCashPaise)} • Expected:{' '}
+                          {formatINR(s.expectedCashPaise)}
+                        </p>
+                      </div>
+                      <div className="text-right font-mono tabular-nums">
+                        <p className="font-bold text-slate-900">
+                          Counted: {formatINR(s.countedCashPaise ?? 0)}
+                        </p>
+                        <Badge
+                          className={
+                            variance === 0
+                              ? 'mt-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-50'
+                              : variance > 0
+                                ? 'mt-1 bg-indigo-50 text-[#344ABF] hover:bg-indigo-50'
+                                : 'mt-1 bg-rose-50 text-rose-700 hover:bg-rose-50'
+                          }
+                        >
+                          {variance === 0
+                            ? 'Exact Match (₹0.00)'
+                            : variance > 0
+                              ? `Excess +${formatINR(variance)}`
+                              : `Short ${formatINR(variance)}`}
+                        </Badge>
+                      </div>
                     </div>
-                    <div className="text-right font-mono">
-                      <p className="font-bold text-slate-900">
-                        Counted: {formatINR(s.countedCashPaise ?? 0)}
-                      </p>
-                      <p className="text-slate-500">
-                        Variance: {formatINR((s.countedCashPaise ?? 0) - s.expectedCashPaise)}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
           )}
@@ -522,28 +562,56 @@ export default function OperationsPage() {
       </Dialog>
 
       {/* Add Customer Modal */}
-      <Dialog open={newCustomerOpen} onOpenChange={setNewCustomerOpen}>
-        <DialogContent className="sm:max-w-sm rounded-2xl">
+      <Dialog
+        open={newCustomerOpen}
+        onOpenChange={(open) => {
+          setNewCustomerOpen(open);
+          if (!open) {
+            setCustErrors({});
+            setCustFormError(null);
+          }
+        }}
+      >
+        <DialogContent className="rounded-2xl sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>New Khata Customer</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreateCustomer} className="space-y-3">
+          {custFormError && <InlineAlert variant="error" message={custFormError} />}
+          <form noValidate onSubmit={handleCreateCustomer} className="space-y-3">
             <div className="space-y-1">
-              <Label className="text-xs">Name *</Label>
-              <Input required value={custName} onChange={(e) => setCustName(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Indian Mobile (+91...) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Name *</Label>
               <Input
-                required
-                placeholder="+919840012345"
-                value={custPhone}
-                onChange={(e) => setCustPhone(e.target.value)}
+                value={custName}
+                aria-invalid={Boolean(custErrors.name)}
+                onChange={(e) => {
+                  setCustName(e.target.value);
+                  if (custErrors.name) setCustErrors((p) => ({ ...p, name: '' }));
+                }}
+                className={fieldInputClass(Boolean(custErrors.name), 'rounded-xl')}
               />
+              <FormFieldError error={custErrors.name} />
             </div>
-            <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#222026]">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Indian Mobile *</Label>
+              <Input
+                placeholder="9840012345"
+                value={custPhone}
+                aria-invalid={Boolean(custErrors.phone)}
+                onChange={(e) => {
+                  setCustPhone(e.target.value);
+                  if (custErrors.phone) setCustErrors((p) => ({ ...p, phone: '' }));
+                }}
+                className={fieldInputClass(Boolean(custErrors.phone), 'rounded-xl tabular-nums')}
+              />
+              <FormFieldError error={custErrors.phone} />
+            </div>
+            <SubmitButton
+              loading={submitting}
+              loadingText="Saving..."
+              className="w-full rounded-xl bg-[#222026] text-white"
+            >
               Save Customer
-            </Button>
+            </SubmitButton>
           </form>
         </DialogContent>
       </Dialog>
