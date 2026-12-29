@@ -5,6 +5,7 @@ import {
   Banknote,
   Clock,
   FileDown,
+  Keyboard,
   Loader2,
   Minus,
   PauseCircle,
@@ -110,6 +111,13 @@ export default function BillingPage() {
     setCustomers(custs);
     setHeldCarts(holds);
   }, [searchQuery, selectedCategory, store?.id]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const q = new URLSearchParams(window.location.search).get('q');
+      if (q) setSearchQuery(q);
+    }
+  }, []);
 
   useEffect(() => {
     void loadCatalogAndHeld();
@@ -534,7 +542,7 @@ export default function BillingPage() {
       {/* Left: Catalog Search & Product Grid matching billing.png */}
       <div className="space-y-4 lg:col-span-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px]">
+          <div className="relative min-w-[240px] flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
               ref={searchInputRef}
@@ -542,7 +550,7 @@ export default function BillingPage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={handleSearchEnter}
               placeholder={t('bill.searchPlaceholder')}
-              className="h-11 rounded-2xl border-slate-200 bg-white pl-10 text-sm shadow-sm"
+              className="h-11 rounded-2xl border-slate-200 bg-white pl-10 text-sm shadow-sm focus-visible:border-[#344ABF] focus-visible:ring-[#344ABF]/20"
             />
           </div>
 
@@ -550,7 +558,7 @@ export default function BillingPage() {
             <SheetTrigger asChild>
               <Button
                 variant="outline"
-                className="h-11 rounded-2xl border-slate-200 bg-white font-semibold"
+                className="h-11 rounded-2xl border-slate-200 bg-white font-semibold shadow-sm hover:border-[#344ABF]/40"
               >
                 <Clock className="mr-2 h-4 w-4 text-[#344ABF]" />
                 {t('bill.heldBills')} ({heldCarts.length})
@@ -593,15 +601,38 @@ export default function BillingPage() {
           </Sheet>
         </div>
 
+        {/* Keyboard Shortcut Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white/80 px-3.5 py-2 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+            <Keyboard className="h-3.5 w-3.5 text-[#344ABF]" />
+            USB Barcode Scanner &amp; Hotkeys Ready
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { k: 'F2', label: 'Search' },
+              { k: 'F4', label: 'Hold' },
+              { k: 'F8', label: 'Cash' },
+              { k: 'F9', label: 'QR' },
+            ].map((hk) => (
+              <span key={hk.k} className="inline-flex items-center gap-1">
+                <kbd className="rounded border border-slate-200 bg-[#F5F6FA] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                  {hk.k}
+                </kbd>
+                <span>{hk.label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
         {/* Category Pills */}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               selectedCategory === 'all'
-                ? 'bg-[#212121] text-white'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                ? 'bg-[#212121] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
             {t('bill.allProducts')}
@@ -611,10 +642,10 @@ export default function BillingPage() {
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
                 selectedCategory === cat.id
-                  ? 'bg-[#212121] text-white'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#212121] text-white shadow-sm'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
               {cat.name}
@@ -632,23 +663,33 @@ export default function BillingPage() {
             {products.map((prod) => {
               const inCart = cart.find((c) => c.product.id === prod.id);
               const isOut = prod.currentStockQty <= 0;
+              const isLow = !isOut && prod.currentStockQty <= prod.effectiveLowStockThreshold;
               return (
                 <div
                   key={prod.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm transition-all hover:border-[#344ABF]/40"
+                  className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md ${
+                    inCart
+                      ? 'border-[#344ABF]/60 ring-1 ring-[#344ABF]/15'
+                      : 'border-slate-200/90 hover:border-[#344ABF]/40'
+                  }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <Badge
                         variant="secondary"
-                        className={`rounded-full text-[11px] font-semibold ${
+                        className={`inline-flex items-center gap-1.5 rounded-full text-[11px] font-semibold tabular-nums ${
                           isOut
                             ? 'bg-rose-50 text-rose-700'
-                            : prod.currentStockQty <= prod.effectiveLowStockThreshold
+                            : isLow
                               ? 'bg-amber-50 text-amber-800'
                               : 'bg-indigo-50 text-[#344ABF]'
                         }`}
                       >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isOut ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-emerald-500'
+                          }`}
+                        />
                         {prod.currentStockQty} {prod.unitType}
                       </Badge>
                       <span className="font-mono text-[10px] text-slate-400">{prod.sku}</span>
@@ -657,11 +698,11 @@ export default function BillingPage() {
                       {prod.name}
                     </h3>
                     <div className="mt-1.5 flex items-baseline gap-2">
-                      <span className="font-mono text-base font-bold text-slate-900">
+                      <span className="font-mono text-base font-bold tabular-nums text-slate-900">
                         {formatINR(prod.sellingPricePaise)}
                       </span>
                       {prod.mrpPaise > prod.sellingPricePaise && (
-                        <span className="font-mono text-xs text-slate-400 line-through">
+                        <span className="font-mono text-xs tabular-nums text-slate-400 line-through">
                           {formatINR(prod.mrpPaise)}
                         </span>
                       )}
@@ -670,25 +711,27 @@ export default function BillingPage() {
 
                   <div className="mt-4">
                     {inCart ? (
-                      <div className="flex items-center justify-between rounded-xl bg-[#344ABF] px-2 py-1 text-white">
+                      <div className="flex items-center justify-between rounded-xl bg-[#344ABF] px-2 py-1 text-white shadow-xs">
                         <button
                           type="button"
+                          aria-label={`Decrease ${prod.name}`}
                           onClick={() => {
                             const next = Number((Number(inCart.quantityStr) - 1).toFixed(3));
                             if (next <= 0) removeCartItem(prod.id);
                             else updateCartQty(prod.id, String(next));
                           }}
-                          className="rounded-lg p-1.5 hover:bg-white/15"
+                          className="rounded-lg p-1.5 transition-colors hover:bg-white/15 active:scale-95"
                         >
                           <Minus className="h-4 w-4" />
                         </button>
-                        <span className="font-mono text-sm font-bold">
+                        <span className="font-mono text-sm font-bold tabular-nums">
                           {inCart.quantityStr} {prod.unitType}
                         </span>
                         <button
                           type="button"
+                          aria-label={`Increase ${prod.name}`}
                           onClick={() => addToCart(prod, 1)}
-                          className="rounded-lg p-1.5 hover:bg-white/15"
+                          className="rounded-lg p-1.5 transition-colors hover:bg-white/15 active:scale-95"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
@@ -699,7 +742,7 @@ export default function BillingPage() {
                         variant="outline"
                         disabled={isOut}
                         onClick={() => addToCart(prod, 1)}
-                        className="h-9 w-full rounded-xl border-[#344ABF]/30 text-xs font-semibold text-[#344ABF] hover:bg-[#344ABF] hover:text-white"
+                        className="h-9 w-full rounded-xl border-[#344ABF]/35 text-xs font-semibold text-[#344ABF] transition-all hover:bg-[#344ABF] hover:text-white active:scale-[0.98]"
                       >
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add to Order
                       </Button>
@@ -717,9 +760,16 @@ export default function BillingPage() {
         <div className="sticky top-20 flex flex-col rounded-3xl border border-slate-200/90 bg-white p-5 shadow-md">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">{t('bill.cartDetails')}</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900">{t('bill.cartDetails')}</h2>
+                {cart.length > 0 && (
+                  <Badge className="rounded-full bg-[#344ABF] text-[10px] font-bold text-white hover:bg-[#344ABF]">
+                    {cart.length}
+                  </Badge>
+                )}
+              </div>
               <p className="text-xs text-slate-500">
-                {cart.length} item(s) • F8 Cash • F9 QR
+                Hold (F4) • Cash (F8) • QR (F9)
               </p>
             </div>
             {cart.length > 0 && (
@@ -744,11 +794,11 @@ export default function BillingPage() {
               cart.map((item) => (
                 <div
                   key={item.product.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl bg-[#f6f7f9] p-3"
+                  className="flex items-center justify-between gap-2 rounded-2xl bg-[#F5F6FA] p-3"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-bold text-slate-900">{item.product.name}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="font-mono text-[11px] tabular-nums text-slate-500">
                       {formatINR(item.product.sellingPricePaise)} / {item.product.unitType}
                     </p>
                   </div>
@@ -758,9 +808,10 @@ export default function BillingPage() {
                       <Input
                         type="text"
                         inputMode="decimal"
+                        aria-label={`Quantity for ${item.product.name}`}
                         value={item.quantityStr}
                         onChange={(e) => updateCartQty(item.product.id, e.target.value)}
-                        className="h-8 w-20 rounded-lg bg-white text-center font-mono text-xs"
+                        className="h-8 w-20 rounded-lg bg-white text-center font-mono text-xs tabular-nums"
                       />
                     ) : (
                       <div className="flex items-center rounded-lg border border-slate-200 bg-white">
@@ -775,7 +826,9 @@ export default function BillingPage() {
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        <span className="px-2 font-mono text-xs font-bold">{item.quantityStr}</span>
+                        <span className="px-2 font-mono text-xs font-bold tabular-nums">
+                          {item.quantityStr}
+                        </span>
                         <button
                           type="button"
                           onClick={() => addToCart(item.product, 1)}
@@ -787,6 +840,7 @@ export default function BillingPage() {
                     )}
                     <button
                       type="button"
+                      aria-label={`Remove ${item.product.name}`}
                       onClick={() => removeCartItem(item.product.id)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                     >
@@ -802,6 +856,7 @@ export default function BillingPage() {
           <div className="space-y-2.5 border-t border-slate-100 pt-3">
             <div className="grid grid-cols-2 gap-2">
               <select
+                aria-label="Customer"
                 value={selectedCustomerId}
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
                 className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
@@ -819,7 +874,7 @@ export default function BillingPage() {
                 placeholder="Discount (₹)"
                 value={cartDiscountRupees}
                 onChange={(e) => setCartDiscountRupees(e.target.value)}
-                className="h-9 rounded-xl border-slate-200 text-xs font-mono"
+                className="h-9 rounded-xl border-slate-200 font-mono text-xs tabular-nums"
               />
             </div>
 
@@ -848,21 +903,29 @@ export default function BillingPage() {
           <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs">
             <div className="flex justify-between text-slate-500">
               <span>{t('bill.subtotal')}</span>
-              <span className="font-mono">{formatINR(cartTotals?.subtotalPaise ?? 0)}</span>
+              <span className="font-mono tabular-nums">
+                {formatINR(cartTotals?.subtotalPaise ?? 0)}
+              </span>
             </div>
             <div className="flex justify-between text-slate-500">
               <span>{t('bill.tax')}</span>
-              <span className="font-mono">{formatINR(cartTotals?.taxPaise ?? 0)}</span>
+              <span className="font-mono tabular-nums">
+                {formatINR(cartTotals?.taxPaise ?? 0)}
+              </span>
             </div>
             {(cartTotals?.discountPaise ?? 0) > 0 && (
               <div className="flex justify-between text-emerald-700">
                 <span>{t('bill.discount')}</span>
-                <span className="font-mono">-{formatINR(cartTotals?.discountPaise ?? 0)}</span>
+                <span className="font-mono tabular-nums">
+                  -{formatINR(cartTotals?.discountPaise ?? 0)}
+                </span>
               </div>
             )}
             <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
               <span>{t('bill.grandTotal')}</span>
-              <span className="font-mono text-xl">{formatINR(cartTotals?.totalPaise ?? 0)}</span>
+              <span className="font-mono text-xl tabular-nums">
+                {formatINR(cartTotals?.totalPaise ?? 0)}
+              </span>
             </div>
           </div>
 
@@ -872,7 +935,7 @@ export default function BillingPage() {
               type="button"
               disabled={processing || cart.length === 0}
               onClick={() => void finalizeCheckout('CASH')}
-              className="h-12 rounded-xl bg-[#212121] text-sm font-semibold text-white hover:bg-slate-800"
+              className="h-12 rounded-xl bg-[#212121] text-sm font-semibold text-white transition-transform hover:bg-slate-800 active:scale-[0.99]"
             >
               {processing ? (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -885,7 +948,7 @@ export default function BillingPage() {
               type="button"
               disabled={processing || cart.length === 0}
               onClick={() => void finalizeCheckout('QR_ONLINE')}
-              className="h-12 rounded-xl bg-[#344ABF] text-sm font-semibold text-white hover:bg-[#2a3ca6]"
+              className="h-12 rounded-xl bg-[#344ABF] text-sm font-semibold text-white transition-transform hover:bg-[#2a3ca6] active:scale-[0.99]"
             >
               {processing ? (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
