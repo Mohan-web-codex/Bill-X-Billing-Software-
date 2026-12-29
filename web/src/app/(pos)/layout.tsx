@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Boxes,
   ChevronLeft,
@@ -48,6 +49,8 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
     isStandalone,
     isOnline,
     pendingSyncCount,
+    failedSyncCount,
+    lastSyncError,
     syncing,
     triggerSync,
     logout,
@@ -306,6 +309,34 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             children && (
               <>
                 <InstallPwaBanner />
+                {failedSyncCount > 0 && (
+                  <div
+                    role="alert"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          {failedSyncCount} offline invoice(s) need attention
+                        </p>
+                        <p className="truncate text-[11px] text-amber-800">
+                          {lastSyncError || 'Verify stock balances or retry syncing with Neon.'}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={syncing}
+                      onClick={() => void triggerSync(true)}
+                      className="h-8 shrink-0 rounded-xl bg-amber-700 px-3 text-xs font-semibold text-white hover:bg-amber-800"
+                    >
+                      <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', syncing && 'animate-spin')} />
+                      Retry Sync
+                    </Button>
+                  </div>
+                )}
                 {children}
               </>
             )

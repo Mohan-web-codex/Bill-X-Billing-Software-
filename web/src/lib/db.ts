@@ -86,6 +86,9 @@ export interface LocalOfflineInvoice {
   createdAt: string;
   syncStatus: 'pending' | 'synced' | 'failed';
   syncError?: string;
+  syncAttempts?: number;
+  lastAttemptAt?: string;
+  nextRetryAt?: number;
 }
 
 export interface LocalInvoiceCache {
@@ -136,10 +139,28 @@ class BillixPosDatabase extends Dexie {
       invoicesCache: 'id, storeId, invoiceNumber, createdAt',
       syncMeta: 'key',
     });
+    this.version(2).stores({
+      categories: 'id, storeId, name',
+      products: 'id, storeId, categoryId, sku, barcode, name, isActive',
+      customers: 'id, storeId, name, phone',
+      heldCarts: 'id, storeId, terminalId, updatedAt',
+      offlineInvoices: 'idempotencyKey, storeId, syncStatus, createdAt, nextRetryAt',
+      invoicesCache: 'id, storeId, invoiceNumber, createdAt',
+      syncMeta: 'key',
+    });
   }
 }
 
 export const posDb = new BillixPosDatabase();
+
+export async function saveOfflineStoreSnapshot(storeId: string, snapshot: unknown): Promise<void> {
+  await posDb.syncMeta.put({ key: `store_snapshot_${storeId}`, value: snapshot });
+}
+
+export async function loadOfflineStoreSnapshot<T>(storeId: string): Promise<T | null> {
+  const row = await posDb.syncMeta.get(`store_snapshot_${storeId}`);
+  return (row?.value as T | undefined) ?? null;
+}
 
 export const STANDALONE_STORE_ID = '00000000-0000-4000-8000-000000000001';
 export const STANDALONE_TERMINAL_ID = '00000000-0000-4000-8000-000000000002';

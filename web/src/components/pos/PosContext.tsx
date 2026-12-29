@@ -20,6 +20,7 @@ import {
   setTerminalContext,
 } from '@/lib/auth';
 import {
+  loadOfflineStoreSnapshot,
   posDb,
   seedStandaloneDemoData,
   STANDALONE_STORE_ID,
@@ -28,7 +29,7 @@ import {
 } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
 import { closeRealtimeClient, subscribeStoreStream } from '@/lib/realtime';
-import { getPendingSyncCount, syncPullStore, syncPushOfflineQueue } from '@/lib/sync';
+import { getPendingSyncSummary, syncPullStore, syncPushOfflineQueue } from '@/lib/sync';
 
 interface PosContextValue {
   loading: boolean;
@@ -41,9 +42,11 @@ interface PosContextValue {
   isOnline: boolean;
   realtimeMode: 'realtime' | 'fallback' | 'offline';
   pendingSyncCount: number;
+  failedSyncCount: number;
+  lastSyncError: string | null;
   syncing: boolean;
   syncTick: number;
-  triggerSync: () => Promise<void>;
+  triggerSync: (forceRetry?: boolean) => Promise<void>;
   refreshSession: () => Promise<void>;
   refreshPendingCount: () => Promise<void>;
   logout: () => Promise<void>;
@@ -65,10 +68,13 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(true);
   const [realtimeMode, setRealtimeMode] = useState<'realtime' | 'fallback' | 'offline'>('fallback');
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [failedSyncCount, setFailedSyncCount] = useState(0);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncTick, setSyncTick] = useState(0);
   const storeIdRef = useRef<string | undefined>(undefined);
   const initialLoadDoneRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     storeIdRef.current = store?.id;
@@ -77,8 +83,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const refreshPendingCount = useCallback(async (targetStoreId?: string) => {
     const sId = targetStoreId || storeIdRef.current;
     if (!sId) return;
-    const cnt = await getPendingSyncCount(sId);
-    setPendingSyncCount(cnt);
+    const summary = await getPendingSyncSummary(sId);
+    setPendingSyncCount(summary.total);
+    setFailedSyncCount(summary.failed);
+    setLastSyncError(summary.lastError);
   }, []);
 
   const loadSession = useCallback(async (silent = false) => {
@@ -177,8 +185,14 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         setUser(cached);
         setRealtimeMode('offline');
         try {
-          const cachedStore = await storeApi.get().catch(() => null);
+          const snap = await loadOfflineStoreSnapshot<{ store?: StoreDTO; settings?: StoreSettingsDTO }>(
+            cached.storeId,
+          );
+          if (snap?.store) setStore(snap.store);
+          if (snap?.settings) setSettings(snap.settings);
+          const cachedStore = snap?.store ? null : await storeApi.get().catch(() => null);
           if (cachedStore?.store) setStore(cachedStore.store);
+          await refreshPendingCount(cached.storeId);
         } catch {
           // keep offline
         }
@@ -195,45 +209,65 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     void loadSession();
   }, [loadSession]);
 
-  const triggerSync = useCallback(async () => {
-    if (!store?.id || isStandalone || syncing) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      toast.info('Currently offline — queued bills will sync automatically on reconnect');
-      return;
-    }
-    setSyncing(true);
-    try {
-      const res = await syncPushOfflineQueue(store.id, terminalId);
-      await refreshPendingCount(store.id);
-      setSyncTick((n) => n + 1);
-      if (res.synced > 0) {
-        toast.success(`Synced ${res.synced} offline invoice(s)`);
+  const triggerSync = useCallback(
+    async (forceRetry = false) => {
+      if (!store?.id || isStandalone || syncing) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        toast.info('Currently offline — queued bills will sync automatically on reconnect');
+        return;
       }
-      if (res.failed > 0) {
-        toast.warning(`${res.failed} offline invoice(s) failed sync — check stock`);
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
       }
-    } catch {
-      toast.error('Sync failed — will retry automatically');
-    } finally {
-      setSyncing(false);
-    }
-  }, [isStandalone, refreshPendingCount, store?.id, syncing, terminalId]);
+      setSyncing(true);
+      try {
+        const res = await syncPushOfflineQueue(store.id, terminalId, { forceRetry });
+        await refreshPendingCount(store.id);
+        setSyncTick((n) => n + 1);
+        if (res.synced > 0) {
+          toast.success(`Synced ${res.synced} offline invoice(s)`);
+        }
+        if (res.failed > 0) {
+          toast.warning(`${res.failed} offline invoice(s) failed sync — review conflict banner`);
+          if (res.nextRetryMs) {
+            retryTimerRef.current = setTimeout(() => {
+              void triggerSync(false);
+            }, res.nextRetryMs);
+          }
+        }
+      } catch {
+        toast.error('Sync failed — retrying automatically');
+        retryTimerRef.current = setTimeout(() => {
+          void triggerSync(false);
+        }, 8000);
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [isStandalone, refreshPendingCount, store?.id, syncing, terminalId],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       setIsOnline(true);
-      void triggerSync();
+      void triggerSync(true);
     };
     const handleOffline = () => {
       setIsOnline(false);
       setRealtimeMode('offline');
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     };
   }, [triggerSync]);
 
@@ -273,6 +307,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         isOnline,
         realtimeMode,
         pendingSyncCount,
+        failedSyncCount,
+        lastSyncError,
         syncing,
         syncTick,
         triggerSync,

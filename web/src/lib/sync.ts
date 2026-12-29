@@ -4,12 +4,18 @@ import { syncApi } from './api';
 import { isOfflineStandaloneMode } from './auth';
 import {
   posDb,
+  saveOfflineStoreSnapshot,
   type LocalCategory,
   type LocalCustomer,
   type LocalHeldCart,
   type LocalInvoiceCache,
   type LocalProduct,
 } from './db';
+
+export function computeBackoffDelayMs(attempts: number): number {
+  const clamped = Math.min(Math.max(0, attempts), 4);
+  return 2000 * 2 ** clamped;
+}
 
 export async function syncPullStore(storeId: string): Promise<{ productsCount: number }> {
   if (isOfflineStandaloneMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -18,6 +24,11 @@ export async function syncPullStore(storeId: string): Promise<{ productsCount: n
   }
 
   const data = await syncApi.pull();
+
+  await saveOfflineStoreSnapshot(storeId, {
+    store: data.store,
+    settings: data.settings,
+  }).catch(() => undefined);
 
   await posDb.transaction(
     'rw',
@@ -45,36 +56,70 @@ export async function syncPullStore(storeId: string): Promise<{ productsCount: n
   return { productsCount: data.products.length };
 }
 
-export async function getPendingSyncCount(storeId: string): Promise<number> {
-  return posDb.offlineInvoices
-    .where('storeId')
-    .equals(storeId)
-    .filter((inv) => inv.syncStatus === 'pending' || inv.syncStatus === 'failed')
-    .count();
-}
-
-export async function syncPushOfflineQueue(
-  storeId: string,
-  terminalId: string,
-): Promise<{ synced: number; failed: number }> {
-  if (isOfflineStandaloneMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { synced: 0, failed: 0 };
-  }
-
-  const pending = await posDb.offlineInvoices
+export async function getPendingSyncSummary(storeId: string): Promise<{
+  pending: number;
+  failed: number;
+  total: number;
+  lastError: string | null;
+}> {
+  const rows = await posDb.offlineInvoices
     .where('storeId')
     .equals(storeId)
     .filter((inv) => inv.syncStatus === 'pending' || inv.syncStatus === 'failed')
     .toArray();
 
-  if (pending.length === 0) {
+  let pending = 0;
+  let failed = 0;
+  let lastError: string | null = null;
+  for (const r of rows) {
+    if (r.syncStatus === 'failed') {
+      failed += 1;
+      if (!lastError && r.syncError) lastError = r.syncError;
+    } else {
+      pending += 1;
+    }
+  }
+  return { pending, failed, total: pending + failed, lastError };
+}
+
+export async function getPendingSyncCount(storeId: string): Promise<number> {
+  const summary = await getPendingSyncSummary(storeId);
+  return summary.total;
+}
+
+export async function syncPushOfflineQueue(
+  storeId: string,
+  terminalId: string,
+  options: { forceRetry?: boolean } = {},
+): Promise<{ synced: number; failed: number; nextRetryMs: number | null }> {
+  if (isOfflineStandaloneMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return { synced: 0, failed: 0, nextRetryMs: null };
+  }
+
+  const now = Date.now();
+  const candidates = await posDb.offlineInvoices
+    .where('storeId')
+    .equals(storeId)
+    .filter((inv) => {
+      if (inv.syncStatus === 'synced') return false;
+      if (options.forceRetry) return true;
+      return !inv.nextRetryAt || inv.nextRetryAt <= now;
+    })
+    .toArray();
+
+  if (candidates.length === 0) {
     await syncPullStore(storeId);
-    return { synced: 0, failed: 0 };
+    const remaining = await getPendingSyncSummary(storeId);
+    return {
+      synced: 0,
+      failed: remaining.failed,
+      nextRetryMs: remaining.total > 0 ? 5000 : null,
+    };
   }
 
   const payload = {
     terminalId,
-    invoices: pending.map((inv) => ({
+    invoices: candidates.map((inv) => ({
       storeId: inv.storeId,
       terminalId: inv.terminalId,
       idempotencyKey: inv.idempotencyKey,
@@ -92,25 +137,38 @@ export async function syncPushOfflineQueue(
   };
 
   const res = await syncApi.push(payload);
+  const candidateMap = new Map(candidates.map((c) => [c.idempotencyKey, c]));
   let synced = 0;
   let failed = 0;
+  let minNextRetryMs: number | null = null;
 
   for (const outcome of res.invoices) {
     if (outcome.status === 'synced' || outcome.status === 'duplicate') {
       await posDb.offlineInvoices.update(outcome.idempotencyKey, {
         syncStatus: 'synced',
+        syncError: undefined,
+        nextRetryAt: undefined,
         ...(outcome.invoiceNumber ? { invoiceNumber: outcome.invoiceNumber } : {}),
       });
       synced += 1;
     } else {
+      const prev = candidateMap.get(outcome.idempotencyKey);
+      const nextAttempts = (prev?.syncAttempts ?? 0) + 1;
+      const delayMs = computeBackoffDelayMs(nextAttempts);
+      if (minNextRetryMs === null || delayMs < minNextRetryMs) {
+        minNextRetryMs = delayMs;
+      }
       await posDb.offlineInvoices.update(outcome.idempotencyKey, {
         syncStatus: 'failed',
-        syncError: outcome.error || 'Sync failed',
+        syncError: outcome.error || 'Sync conflict — verify stock or product status',
+        syncAttempts: nextAttempts,
+        lastAttemptAt: new Date().toISOString(),
+        nextRetryAt: Date.now() + delayMs,
       });
       failed += 1;
     }
   }
 
   await syncPullStore(storeId);
-  return { synced, failed };
+  return { synced, failed, nextRetryMs: minNextRetryMs };
 }
