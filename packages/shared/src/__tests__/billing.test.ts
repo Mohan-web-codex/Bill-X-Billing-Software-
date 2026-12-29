@@ -12,6 +12,8 @@ import {
   isValidHsnOrSac,
   multiplyPaiseByQty,
   paiseToRupeeString,
+  productCreateSchema,
+  storeOnboardingSchema,
   toPaise,
 } from '../index';
 
@@ -146,5 +148,90 @@ describe('invoice formatter, UPI URI & Zod schemas', () => {
       ],
     });
     assert.equal(invalid.success, false);
+  });
+
+  it('coerces blank optional fields and normalizes Indian phone formats in storeOnboardingSchema', () => {
+    const valid = storeOnboardingSchema.safeParse({
+      name: 'Sri Murugan Traders',
+      address: '12 Main Rd',
+      phone: '98765 43210',
+      upiVpa: 'murugan@okaxis',
+      gstin: '   ',
+    });
+    assert.equal(valid.success, true);
+    if (valid.success) {
+      assert.equal(valid.data.phone, '+919876543210');
+      assert.equal(valid.data.gstin, undefined);
+    }
+
+    const withLeadingZero = storeOnboardingSchema.safeParse({
+      name: 'Sri Murugan Traders',
+      address: '12 Main Rd',
+      phone: '09876543210',
+      upiVpa: 'murugan@okaxis',
+      gstin: '',
+    });
+    assert.equal(withLeadingZero.success, true);
+    if (withLeadingZero.success) {
+      assert.equal(withLeadingZero.data.phone, '+919876543210');
+    }
+  });
+
+  it('rejects 9-digit phone, invalid UPI ID, and invalid GSTIN with readable messages', () => {
+    const invalid = storeOnboardingSchema.safeParse({
+      name: 'Shop',
+      address: '123 Street',
+      phone: '123456789',
+      upiVpa: 'invalid-upi',
+      gstin: 'BADGST',
+    });
+    assert.equal(invalid.success, false);
+    if (!invalid.success) {
+      const msgMap = Object.fromEntries(invalid.error.issues.map((i) => [i.path.join('.'), i.message]));
+      assert.equal(msgMap.phone, 'Enter a valid 10-digit mobile number');
+      assert.equal(msgMap.upiVpa, 'Enter a valid UPI ID like shop@upi');
+      assert.equal(msgMap.gstin, 'GSTIN must be 15 characters (e.g. 33AABCU9603R1ZM)');
+    }
+  });
+
+  it('coerces blank optional barcode and hsnCode cleanly in productCreateSchema', () => {
+    const parsed = productCreateSchema.safeParse({
+      storeId: '11111111-1111-4111-8111-111111111111',
+      categoryId: '22222222-2222-4222-8222-222222222222',
+      sku: 'RICE-1KG',
+      barcode: '   ',
+      name: 'Basmati Rice',
+      costPricePaise: 10000,
+      sellingPricePaise: 12000,
+      mrpPaise: 13000,
+      taxRateBps: 500,
+      hsnCode: '',
+    });
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal(parsed.data.barcode, undefined);
+      assert.equal(parsed.data.hsnCode, '1006');
+    }
+  });
+
+  it('maintains exact paise invariants on odd GST rounding and builds fractional UPI URIs', () => {
+    const oddInclusive = calculateLineTax({
+      unitPricePaise: 101,
+      quantity: '1.333',
+      taxRateBps: 500,
+      taxMode: 'INCLUSIVE',
+      supplyType: 'INTRA_STATE',
+    });
+    assert.equal(oddInclusive.basePaise + oddInclusive.taxPaise, oddInclusive.lineTotalPaise);
+    assert.equal(oddInclusive.cgstPaise + oddInclusive.sgstPaise, oddInclusive.taxPaise);
+
+    const uri = buildUpiUri({
+      vpa: 'shop@upi',
+      payeeName: 'Shop & Co',
+      amountPaise: 50,
+    });
+    const parsed = new URL(uri);
+    assert.equal(parsed.searchParams.get('am'), '0.50');
+    assert.equal(parsed.searchParams.get('tn'), 'Billix POS Payment');
   });
 });
