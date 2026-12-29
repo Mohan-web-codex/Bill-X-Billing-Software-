@@ -102,6 +102,24 @@ export function errorHandler(
     return;
   }
 
+  if (err instanceof Error && (err as { type?: string }).type === 'entity.too.large') {
+    res.status(413).json({
+      error: 'PAYLOAD_TOO_LARGE',
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'Request payload exceeds allowed size limit',
+    });
+    return;
+  }
+
+  if (err instanceof SyntaxError && (err as { status?: number }).status === 400) {
+    res.status(400).json({
+      error: 'INVALID_JSON',
+      code: 'INVALID_JSON',
+      message: 'Malformed JSON request body',
+    });
+    return;
+  }
+
   if (err instanceof Error && err.message.includes('not allowed by CORS policy')) {
     res.status(403).json({
       error: 'CORS_FORBIDDEN',

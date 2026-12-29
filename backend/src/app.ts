@@ -7,6 +7,7 @@ import { logger } from './config/logger';
 import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
+import { requestIdMiddleware } from './middleware/requestId';
 import { responseTimingMiddleware } from './middleware/timing';
 import { analyticsRouter } from './routes/analytics';
 import { authRouter } from './routes/auth';
@@ -30,8 +31,14 @@ export function createApp() {
 
   app.disable('x-powered-by');
   app.set('etag', 'weak');
+  app.set('trust proxy', 1);
+  app.use(requestIdMiddleware);
   app.use(responseTimingMiddleware);
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.use(
     compression({
       threshold: 512,
@@ -45,9 +52,15 @@ export function createApp() {
   );
   app.use(createCorsMiddleware());
   app.use(cookieParser());
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ extended: false }));
-  app.use(pinoHttp({ logger }));
+  app.use('/api/settings/backup/import', express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req) => req.requestId || 'unknown',
+    }),
+  );
   app.use('/api', apiRateLimiter);
 
   app.use('/api', healthRouter);
