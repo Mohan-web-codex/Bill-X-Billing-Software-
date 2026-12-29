@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     buildCommand: npm ci && npm run build --workspace=@billix/shared && npm run db:generate && npm run build --workspace=@billix/backend
-    startCommand: npx prisma db push --schema=backend/prisma/schema.prisma && npm run start --workspace=@billix/backend
+    startCommand: npm run start --workspace=@billix/backend
     healthCheckPath: /api/health/ready
     envVars:
       - key: NODE_ENV
