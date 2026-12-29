@@ -1,0 +1,26 @@
+{
+  "name": "Bill-X (Billix) Retail POS",
+  "short_name": "Bill-X POS",
+  "description": "Offline-first Indian retail POS with sub-10ms catalog search, 1-tap Cash & UPI QR checkout, and ledger inventory.",
+  "start_url": "/billing",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F6FA",
+  "theme_color": "#222026",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

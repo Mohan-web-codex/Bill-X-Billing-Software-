@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { CommandPalette } from '@/components/pos/CommandPalette';
+import { InstallPwaBanner } from '@/components/pos/InstallPwaBanner';
 import { PosProvider, usePos } from '@/components/pos/PosContext';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -302,7 +303,12 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           ) : (
-            children
+            children && (
+              <>
+                <InstallPwaBanner />
+                {children}
+              </>
+            )
           )}
         </main>
       </div>
