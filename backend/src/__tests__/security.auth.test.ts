@@ -309,7 +309,7 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
     expect(badPhoneRes.status).toBe(400);
     expect(badPhoneRes.body.error).toBe('Please fix the highlighted fields');
     expect(badPhoneRes.body.code).toBe('VALIDATION_ERROR');
-    expect(badPhoneRes.body.fieldErrors?.phone).toBe('Enter a valid 10-digit mobile number');
+    expect(badPhoneRes.body.fieldErrors?.phone).toBe('Enter a valid 10-digit mobile number starting with 6–9');
 
     const okRes = await request(app)
       .post('/api/store/onboarding')

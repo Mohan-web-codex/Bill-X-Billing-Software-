@@ -4,8 +4,8 @@ import { storeOnboardingSchema, storeUpdateSchema, terminalRegisterSchema } from
 import {
   getCachedStoreBundle,
   invalidateStoreCache,
-  invalidateUserProfileCache,
   setCachedStoreBundle,
+  setCachedUserProfile,
 } from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
@@ -75,38 +75,42 @@ storeRouter.post(
               },
             });
 
-        if (!profile.storeId) {
-          await tx.userProfile.update({
-            where: { id: profile.id },
-            data: { storeId: store.id },
-          });
-        }
-
-        const terminal = await tx.terminal.upsert({
-          where: { storeId_code: { storeId: store.id, code: 'W1' } },
-          update: {},
-          create: {
-            storeId: store.id,
-            code: 'W1',
-            type: TerminalType.WEB,
-          },
-        });
-
-        const settings = await tx.storeSettings.upsert({
-          where: { storeId: store.id },
-          update: {},
-          create: {
-            storeId: store.id,
-            billHeaderText: cleanName.toUpperCase(),
-            billFooterText: 'Thank you for shopping with us!',
-          },
-        });
+        const [, terminal, settings] = await Promise.all([
+          !profile.storeId
+            ? tx.userProfile.update({
+                where: { id: profile.id },
+                data: { storeId: store.id },
+              })
+            : Promise.resolve(null),
+          tx.terminal.upsert({
+            where: { storeId_code: { storeId: store.id, code: 'W1' } },
+            update: {},
+            create: {
+              storeId: store.id,
+              code: 'W1',
+              type: TerminalType.WEB,
+            },
+          }),
+          tx.storeSettings.upsert({
+            where: { storeId: store.id },
+            update: {},
+            create: {
+              storeId: store.id,
+              billHeaderText: cleanName.toUpperCase(),
+              billFooterText: 'Thank you for shopping with us!',
+            },
+          }),
+        ]);
 
         return { store, terminal, settings };
       });
 
-      invalidateStoreCache(result.store.id);
-      invalidateUserProfileCache(profile.authUserId, profile.id);
+      setCachedUserProfile({ ...profile, storeId: result.store.id });
+      setCachedStoreBundle({
+        ...result.store,
+        settings: result.settings,
+        terminals: [result.terminal],
+      });
 
       res.status(200).json({
         store: result.store,

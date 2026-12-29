@@ -188,7 +188,7 @@ describe('invoice formatter, UPI URI & Zod schemas', () => {
     assert.equal(invalid.success, false);
     if (!invalid.success) {
       const msgMap = Object.fromEntries(invalid.error.issues.map((i) => [i.path.join('.'), i.message]));
-      assert.equal(msgMap.phone, 'Enter a valid 10-digit mobile number');
+      assert.equal(msgMap.phone, 'Enter a valid 10-digit mobile number starting with 6–9');
       assert.equal(msgMap.upiVpa, 'Enter a valid UPI ID like shop@upi');
       assert.equal(msgMap.gstin, 'GSTIN must be 15 characters (e.g. 33AABCU9603R1ZM)');
     }

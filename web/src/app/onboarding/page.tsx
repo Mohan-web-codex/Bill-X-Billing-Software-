@@ -27,11 +27,11 @@ import { Label } from '@/components/ui/label';
 import { ApiError, authApi, storeApi } from '@/lib/api';
 import {
   getAccessToken,
+  getCachedUser,
   isOfflineStandaloneMode,
   setCachedUser,
   setTerminalContext,
 } from '@/lib/auth';
-import { syncPullStore } from '@/lib/sync';
 import { cn } from '@/lib/utils';
 
 type OnboardingField = 'name' | 'address' | 'phone' | 'upiVpa' | 'gstin';
@@ -168,9 +168,10 @@ export default function OnboardingPage() {
       });
 
       setTerminalContext(res.terminal.id, res.terminal.code);
-      const me = await authApi.me().catch(() => null);
-      if (me?.user) setCachedUser(me.user);
-      await syncPullStore(res.store.id).catch(() => undefined);
+      const cached = getCachedUser();
+      if (cached) {
+        setCachedUser({ ...cached, storeId: res.store.id });
+      }
 
       toast.success(`Store "${res.store.name}" is ready on Terminal ${res.terminal.code}!`);
       router.push('/dashboard');
@@ -306,7 +307,7 @@ export default function OnboardingPage() {
                           Mobile Number <span className="text-rose-500">*</span>
                         </Label>
                         <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                          <Phone className="h-3 w-3" /> +91 auto-added
+                          <Phone className="h-3 w-3" /> +91 • starts with 6–9
                         </span>
                       </div>
                       <Input

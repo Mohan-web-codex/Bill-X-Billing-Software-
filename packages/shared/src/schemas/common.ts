@@ -99,7 +99,7 @@ export const indianPhoneSchema = z.preprocess(
   normalizeIndianPhoneInput,
   z
     .string()
-    .regex(/^\+91[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number'),
+    .regex(/^\+91[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number starting with 6–9'),
 );
 
 export const optionalEmailSchema = optionalBlankable(

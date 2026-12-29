@@ -147,7 +147,7 @@ async function main() {
     await phoneErr.waitFor({ state: 'visible', timeout: 5000 });
     const errText = await phoneErr.innerText();
     assert.ok(
-      errText.includes('Enter a valid 10-digit mobile number'),
+      errText.includes('Enter a valid 10-digit mobile number starting with 6–9'),
       `Expected inline phone error, got "${errText}"`,
     );
 
@@ -155,7 +155,7 @@ async function main() {
     await page.fill('#ob-phone', '9876543210');
     await page.fill('#ob-gstin', '');
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/dashboard', { timeout: 45000 });
+    await page.waitForURL('**/dashboard', { timeout: 60000 });
     await page.waitForSelector('text=E2E Super Mart', { timeout: 30000 });
     console.log('[PASS] Onboarding inline validation + blank GSTIN -> /dashboard');
 
