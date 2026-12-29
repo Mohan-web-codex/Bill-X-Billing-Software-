@@ -18,7 +18,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
-import { formatINR, GST_SLABS_BPS, toPaise, type UnitType } from '@billix/shared';
+import { formatINR, GST_SLABS_BPS, productCreateSchema, toPaise, type UnitType } from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  extractZodFieldErrors,
+  fieldInputClass,
+  FormFieldError,
+  InlineAlert,
+  SubmitButton,
+} from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -102,6 +109,9 @@ function InventoryContent() {
   const [csvDialogOpen, setCsvDialogOpen] = useState(false);
   const [csvText, setCsvText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [productFieldErrors, setProductFieldErrors] = useState<Record<string, string>>({});
+  const [productFormError, setProductFormError] = useState<string | null>(null);
+  const [stickerCount, setStickerCount] = useState(6);
 
   // Product Form State
   const [formCategoryId, setFormCategoryId] = useState('');
@@ -178,6 +188,8 @@ function InventoryContent() {
     setFormBatch('');
     setFormLowStockOverride('');
     setFormOpeningQty('0');
+    setProductFieldErrors({});
+    setProductFormError(null);
     setProductDialog({ open: true, editing: null });
   }
 
@@ -197,23 +209,74 @@ function InventoryContent() {
     setFormLowStockOverride(
       prod.lowStockThresholdOverride !== null ? String(prod.lowStockThresholdOverride) : '',
     );
+    setProductFieldErrors({});
+    setProductFormError(null);
     setProductDialog({ open: true, editing: prod });
   }
 
+  const liveMarginPreview = useMemo(() => {
+    try {
+      const cost = toPaise(formCost || '0');
+      const sell = toPaise(formSelling || '0');
+      const profit = sell - cost;
+      const pct = sell > 0 ? ((profit / sell) * 100).toFixed(1) : '0.0';
+      return { cost, sell, profit, pct };
+    } catch {
+      return null;
+    }
+  }, [formCost, formSelling]);
+
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
+    setProductFormError(null);
     if (!store?.id || !formCategoryId) {
-      toast.error('Please select or create a category first');
+      setProductFormError('Please select or create a category first');
       return;
     }
+
+    let costPricePaise = 0;
+    let sellingPricePaise = 0;
+    let mrpPaise = 0;
+    try {
+      costPricePaise = toPaise(formCost || '0');
+      sellingPricePaise = toPaise(formSelling || '0');
+      mrpPaise = toPaise(formMrp || formSelling || '0');
+    } catch {
+      setProductFormError('Enter valid numeric prices in ₹');
+      return;
+    }
+
+    const overrideVal = formLowStockOverride.trim()
+      ? Number.parseInt(formLowStockOverride, 10)
+      : null;
+
+    const payload = {
+      storeId: store.id,
+      categoryId: formCategoryId,
+      sku: formSku.trim().toUpperCase(),
+      barcode: formBarcode.trim() || null,
+      name: formName.trim(),
+      unitType: formUnitType,
+      allowDecimalQty: formAllowDecimal,
+      costPricePaise,
+      sellingPricePaise,
+      mrpPaise,
+      taxRateBps: Number(formTaxBps),
+      hsnCode: formHsn.trim(),
+      batchNo: formBatch.trim() || null,
+      lowStockThresholdOverride: overrideVal,
+    };
+
+    const parsed = productCreateSchema.safeParse(payload);
+    if (!parsed.success) {
+      const errs = extractZodFieldErrors(parsed.error);
+      setProductFieldErrors(errs);
+      setProductFormError(Object.values(errs)[0] || 'Please fix the highlighted fields');
+      return;
+    }
+    setProductFieldErrors({});
     setSubmitting(true);
     try {
-      const costPricePaise = toPaise(formCost || '0');
-      const sellingPricePaise = toPaise(formSelling || '0');
-      const mrpPaise = toPaise(formMrp || formSelling || '0');
-      const overrideVal = formLowStockOverride.trim()
-        ? Number.parseInt(formLowStockOverride, 10)
-        : null;
 
       if (isStandalone || (typeof navigator !== 'undefined' && !navigator.onLine)) {
         const cat = categories.find((c) => c.id === formCategoryId);
@@ -284,7 +347,14 @@ function InventoryContent() {
       toast.success(productDialog.editing ? 'Product updated' : 'Product added');
       setProductDialog({ open: false, editing: null });
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to save product');
+      if (err instanceof ApiError) {
+        if (Object.keys(err.fieldErrors).length > 0) {
+          setProductFieldErrors(err.fieldErrors);
+        }
+        setProductFormError(err.message);
+      } else {
+        setProductFormError('Unable to save product');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -746,7 +816,7 @@ function InventoryContent() {
         open={productDialog.open}
         onOpenChange={(open) => setProductDialog((s) => ({ ...s, open }))}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl rounded-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {productDialog.editing ? 'Edit Product Metadata' : 'Add New Product'}
@@ -755,18 +825,27 @@ function InventoryContent() {
               Stock quantities are always managed via append-only StockLedger entries.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveProduct} className="grid gap-3.5 sm:grid-cols-2">
+          {productFormError && <InlineAlert variant="error" message={productFormError} />}
+          <form noValidate onSubmit={handleSaveProduct} className="grid gap-3.5 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2">
-              <Label className="text-xs">Product Name *</Label>
-              <Input required value={formName} onChange={(e) => setFormName(e.target.value)} />
+              <Label className="text-xs font-semibold text-slate-700">Product Name *</Label>
+              <Input
+                value={formName}
+                aria-invalid={Boolean(productFieldErrors.name)}
+                onChange={(e) => {
+                  setFormName(e.target.value);
+                  if (productFieldErrors.name) setProductFieldErrors((p) => ({ ...p, name: '' }));
+                }}
+                className={fieldInputClass(Boolean(productFieldErrors.name), 'rounded-xl')}
+              />
+              <FormFieldError error={productFieldErrors.name} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Category *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Category *</Label>
               <select
-                required
                 value={formCategoryId}
                 onChange={(e) => setFormCategoryId(e.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-background px-3 text-sm"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -774,29 +853,44 @@ function InventoryContent() {
                   </option>
                 ))}
               </select>
+              <FormFieldError error={productFieldErrors.categoryId} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">SKU *</Label>
-              <Input required value={formSku} onChange={(e) => setFormSku(e.target.value)} />
+              <Label className="text-xs font-semibold text-slate-700">SKU *</Label>
+              <Input
+                value={formSku}
+                aria-invalid={Boolean(productFieldErrors.sku)}
+                onChange={(e) => {
+                  setFormSku(e.target.value.toUpperCase());
+                  if (productFieldErrors.sku) setProductFieldErrors((p) => ({ ...p, sku: '' }));
+                }}
+                className={fieldInputClass(Boolean(productFieldErrors.sku), 'rounded-xl font-mono uppercase')}
+              />
+              <FormFieldError error={productFieldErrors.sku} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Barcode (EAN-13 / Code128)</Label>
-              <Input value={formBarcode} onChange={(e) => setFormBarcode(e.target.value)} />
+              <Label className="text-xs font-semibold text-slate-700">Barcode (EAN-13 / Code128)</Label>
+              <Input
+                value={formBarcode}
+                onChange={(e) => setFormBarcode(e.target.value)}
+                className="rounded-xl font-mono"
+              />
+              <FormFieldError error={productFieldErrors.barcode} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Unit &amp; Decimal</Label>
+              <Label className="text-xs font-semibold text-slate-700">Unit &amp; Decimal</Label>
               <div className="flex gap-2">
                 <select
                   value={formUnitType}
                   onChange={(e) => setFormUnitType(e.target.value as UnitType)}
-                  className="h-10 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                  className="h-10 flex-1 rounded-xl border border-slate-200 bg-background px-2 text-sm"
                 >
                   <option value="pcs">pcs</option>
                   <option value="kg">kg</option>
                   <option value="L">L</option>
                   <option value="m">m</option>
                 </select>
-                <label className="flex items-center gap-1.5 text-xs">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
                   <input
                     type="checkbox"
                     checked={formAllowDecimal}
@@ -807,41 +901,41 @@ function InventoryContent() {
               </div>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Cost Price (₹) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Cost Price (₹) *</Label>
               <Input
-                required
                 type="number"
                 step="0.01"
                 value={formCost}
                 onChange={(e) => setFormCost(e.target.value)}
+                className="rounded-xl font-mono tabular-nums"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Selling Price (₹) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Selling Price (₹) *</Label>
               <Input
-                required
                 type="number"
                 step="0.01"
                 value={formSelling}
                 onChange={(e) => setFormSelling(e.target.value)}
+                className="rounded-xl font-mono tabular-nums"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">MRP (₹) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">MRP (₹) *</Label>
               <Input
-                required
                 type="number"
                 step="0.01"
                 value={formMrp}
                 onChange={(e) => setFormMrp(e.target.value)}
+                className="rounded-xl font-mono tabular-nums"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">GST Slab</Label>
+              <Label className="text-xs font-semibold text-slate-700">GST Slab</Label>
               <select
                 value={formTaxBps}
                 onChange={(e) => setFormTaxBps(e.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-background px-3 text-sm"
               >
                 {GST_SLABS_BPS.map((bps) => (
                   <option key={bps} value={bps}>
@@ -850,35 +944,64 @@ function InventoryContent() {
                 ))}
               </select>
             </div>
+            {liveMarginPreview && (formCost || formSelling) && (
+              <div className="flex items-center justify-between rounded-xl bg-[#F5F6FA] px-3.5 py-2 text-xs sm:col-span-2">
+                <span className="font-medium text-slate-600">Live Gross Margin Preview</span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    liveMarginPreview.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {liveMarginPreview.profit >= 0 ? '+' : ''}
+                  {formatINR(liveMarginPreview.profit)} ({liveMarginPreview.pct}%)
+                </span>
+              </div>
+            )}
             <div className="space-y-1">
-              <Label className="text-xs">HSN Code *</Label>
-              <Input required value={formHsn} onChange={(e) => setFormHsn(e.target.value)} />
+              <Label className="text-xs font-semibold text-slate-700">HSN Code *</Label>
+              <Input
+                value={formHsn}
+                aria-invalid={Boolean(productFieldErrors.hsnCode)}
+                onChange={(e) => {
+                  setFormHsn(e.target.value);
+                  if (productFieldErrors.hsnCode) {
+                    setProductFieldErrors((p) => ({ ...p, hsnCode: '' }));
+                  }
+                }}
+                className={fieldInputClass(Boolean(productFieldErrors.hsnCode), 'rounded-xl font-mono')}
+              />
+              <FormFieldError error={productFieldErrors.hsnCode} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Low-Stock Override (Optional)</Label>
+              <Label className="text-xs font-semibold text-slate-700">Low-Stock Override (Optional)</Label>
               <Input
                 type="number"
                 placeholder="Uses category default"
                 value={formLowStockOverride}
                 onChange={(e) => setFormLowStockOverride(e.target.value)}
+                className="rounded-xl font-mono"
               />
             </div>
             {!productDialog.editing && (
               <div className="space-y-1">
-                <Label className="text-xs">Opening Stock Qty</Label>
+                <Label className="text-xs font-semibold text-slate-700">Opening Stock Qty</Label>
                 <Input
                   type="number"
                   step="0.001"
                   value={formOpeningQty}
                   onChange={(e) => setFormOpeningQty(e.target.value)}
+                  className="rounded-xl font-mono tabular-nums"
                 />
               </div>
             )}
-            <DialogFooter className="sm:col-span-2 pt-2">
-              <Button type="submit" disabled={submitting} className="w-full rounded-xl bg-[#344ABF]">
-                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            <DialogFooter className="pt-2 sm:col-span-2">
+              <SubmitButton
+                loading={submitting}
+                loadingText="Saving..."
+                className="h-11 w-full rounded-xl bg-[#344ABF] text-white hover:bg-[#2a3ca6]"
+              >
                 {productDialog.editing ? 'Save Changes' : 'Create Product'}
-              </Button>
+              </SubmitButton>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -970,76 +1093,136 @@ function InventoryContent() {
         open={historyDrawer.open}
         onOpenChange={(open) => setHistoryDrawer((s) => ({ ...s, open }))}
       >
-        <SheetContent className="w-full sm:max-w-md overflow-y-auto">
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader>
-            <SheetTitle>Stock Ledger: {historyDrawer.product?.name}</SheetTitle>
+            <SheetTitle>Stock Ledger Timeline</SheetTitle>
+            <p className="text-xs text-slate-500">
+              {historyDrawer.product?.name} • Current:{' '}
+              <span className="font-mono font-bold text-slate-900">
+                {historyDrawer.product?.currentStockQty} {historyDrawer.product?.unitType}
+              </span>
+            </p>
           </SheetHeader>
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-5">
             {historyDrawer.loading ? (
-              <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+              <div className="space-y-3">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100" />
+                ))}
+              </div>
             ) : historyDrawer.entries.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-400">
+              <p className="py-10 text-center text-xs text-slate-400">
                 No server ledger entries loaded for this item.
               </p>
             ) : (
-              historyDrawer.entries.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs"
-                >
-                  <div>
-                    <p className="font-bold text-slate-800">{entry.reason}</p>
-                    <p className="text-slate-500">{entry.note || 'Ledger update'}</p>
-                    <p className="text-[10px] text-slate-400">
-                      {new Date(entry.createdAt).toLocaleString('en-IN')} • {entry.creator.name}
-                    </p>
-                  </div>
-                  <span
-                    className={`font-mono text-sm font-bold ${
-                      entry.deltaQty >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                    }`}
+              <div className="relative space-y-4 border-l-2 border-slate-200 pl-4">
+                {historyDrawer.entries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="relative rounded-xl border border-slate-200 bg-[#F5F6FA] p-3 text-xs"
                   >
-                    {entry.deltaQty >= 0 ? `+${entry.deltaQty}` : entry.deltaQty}
-                  </span>
-                </div>
-              ))
+                    <span
+                      className={`absolute -left-[23px] top-4 h-3 w-3 rounded-full border-2 border-white ${
+                        entry.deltaQty >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                    />
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-block rounded-full bg-[#222026] px-2 py-0.5 text-[10px] font-bold text-white">
+                          {entry.reason}
+                        </span>
+                        <p className="mt-1 font-medium text-slate-800">
+                          {entry.note || 'Ledger update'}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500">
+                          {new Date(entry.createdAt).toLocaleString('en-IN')} • {entry.creator.name}
+                          {entry.refInvoice ? ` • ${entry.refInvoice.invoiceNumber}` : ''}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono text-sm font-bold tabular-nums ${
+                          entry.deltaQty >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {entry.deltaQty >= 0 ? `+${entry.deltaQty}` : entry.deltaQty}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </SheetContent>
       </Sheet>
 
-      {/* Printable Barcode Sticker Modal */}
+      {/* Printable Barcode Sticker Sheet Modal */}
       <Dialog
         open={barcodeDialog.open}
         onOpenChange={(open) => setBarcodeDialog((s) => ({ ...s, open }))}
       >
-        <DialogContent className="sm:max-w-sm rounded-2xl">
+        <DialogContent className="rounded-2xl sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Printable Barcode Sticker</DialogTitle>
+            <DialogTitle>Printable Barcode Sticker Sheet</DialogTitle>
+            <DialogDescription>
+              Preview and print A4/thermal sticker labels for {barcodeDialog.product?.name}
+            </DialogDescription>
           </DialogHeader>
           {barcodeDialog.product && (
-            <div className="flex flex-col items-center space-y-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
-              <p className="text-xs font-bold uppercase text-slate-500">{store?.name}</p>
-              <p className="text-sm font-bold text-slate-900">{barcodeDialog.product.name}</p>
-              <BarcodeSvg
-                value={barcodeDialog.product.barcode || barcodeDialog.product.sku}
-              />
-              <p className="font-mono text-xs text-slate-600">
-                {barcodeDialog.product.barcode || barcodeDialog.product.sku}
-              </p>
-              <p className="font-mono text-base font-bold text-slate-900">
-                MRP {formatINR(barcodeDialog.product.mrpPaise)} • Sale{' '}
-                {formatINR(barcodeDialog.product.sellingPricePaise)}
-              </p>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600">Stickers per sheet</span>
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  {[2, 4, 6].map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => setStickerCount(cnt)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                        stickerCount === cnt
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {cnt}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid max-h-[380px] grid-cols-2 gap-3 overflow-y-auto rounded-2xl bg-[#F5F6FA] p-3">
+                {Array.from({ length: stickerCount }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-col items-center space-y-1 rounded-xl border border-dashed border-slate-300 bg-white p-3 text-center"
+                  >
+                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                      {store?.name}
+                    </p>
+                    <p className="line-clamp-1 text-xs font-bold text-slate-900">
+                      {barcodeDialog.product!.name}
+                    </p>
+                    <BarcodeSvg
+                      value={barcodeDialog.product!.barcode || barcodeDialog.product!.sku}
+                    />
+                    <p className="font-mono text-[10px] text-slate-500">
+                      {barcodeDialog.product!.barcode || barcodeDialog.product!.sku}
+                    </p>
+                    <p className="font-mono text-xs font-bold tabular-nums text-slate-900">
+                      MRP {formatINR(barcodeDialog.product!.mrpPaise)} •{' '}
+                      {formatINR(barcodeDialog.product!.sellingPricePaise)}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           <DialogFooter>
             <Button
               type="button"
               onClick={() => window.print()}
-              className="w-full rounded-xl bg-[#222026]"
+              className="w-full rounded-xl bg-[#222026] text-white hover:bg-slate-800"
             >
-              <Printer className="mr-2 h-4 w-4" /> Print Sticker Sheet
+              <Printer className="mr-2 h-4 w-4" /> Print {stickerCount} Sticker(s)
             </Button>
           </DialogFooter>
         </DialogContent>
