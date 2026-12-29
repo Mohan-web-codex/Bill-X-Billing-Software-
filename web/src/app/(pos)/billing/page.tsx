@@ -3,7 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
+  Check,
   Clock,
+  Copy,
   FileDown,
   Keyboard,
   Loader2,
@@ -97,6 +99,7 @@ export default function BillingPage() {
     upiUri: string;
     invoice: PrintableInvoiceData | null;
   }>({ open: false, upiUri: '', invoice: null });
+  const [copiedVpa, setCopiedVpa] = useState(false);
 
   const loadCatalogAndHeld = useCallback(async () => {
     if (!store?.id) return;
@@ -966,9 +969,13 @@ export default function BillingPage() {
         open={qrModalState.open}
         onOpenChange={(open) => setQrModalState((s) => ({ ...s, open }))}
       >
-        <DialogContent className="sm:max-w-md rounded-3xl">
+        <DialogContent className="rounded-3xl sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-center text-xl font-bold">
+            <div className="mx-auto mb-1 inline-flex items-center gap-1.5 rounded-full bg-[#DBD3F5]/70 px-3 py-1 text-xs font-semibold text-[#344ABF]">
+              <QrCode className="h-3.5 w-3.5" />
+              {store?.name || 'Merchant UPI'}
+            </div>
+            <DialogTitle className="text-center text-xl font-bold text-slate-900">
               Scan &amp; Pay via UPI
             </DialogTitle>
             <DialogDescription className="text-center">
@@ -976,12 +983,12 @@ export default function BillingPage() {
               <span className="font-mono font-semibold text-slate-900">
                 {qrModalState.invoice?.invoiceNumber}
               </span>{' '}
-              • {store?.upiVpa}
+              • Exact amount locked in QR
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col items-center space-y-4 py-2">
-            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col items-center space-y-4 py-1">
+            <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
               {qrModalState.upiUri ? (
                 <QRCodeSVG value={qrModalState.upiUri} size={210} level="M" includeMargin />
               ) : (
@@ -991,11 +998,35 @@ export default function BillingPage() {
               )}
             </div>
 
-            <div className="text-center">
-              <p className="text-xs uppercase tracking-wider text-slate-400">Exact Amount Due</p>
-              <p className="font-mono text-3xl font-bold text-slate-900">
+            <div className="w-full rounded-2xl bg-[#F5F6FA] px-4 py-3 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Exact Amount Due
+              </p>
+              <p className="mt-0.5 font-mono text-3xl font-bold tabular-nums text-slate-900">
                 {formatINR(qrModalState.invoice?.totalPaise ?? 0)}
               </p>
+              {store?.upiVpa && (
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  <span className="font-mono text-xs text-slate-600">{store.upiVpa}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(store.upiVpa);
+                      setCopiedVpa(true);
+                      toast.success('UPI ID copied');
+                      setTimeout(() => setCopiedVpa(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {copiedVpa ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedVpa ? 'Copied' : 'Copy VPA'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1017,7 +1048,7 @@ export default function BillingPage() {
                 }
                 setQrModalState({ open: false, upiUri: '', invoice: null });
               }}
-              className="h-12 w-full rounded-xl bg-[#344ABF] text-sm font-semibold text-white hover:bg-[#2a3ca6]"
+              className="h-12 w-full rounded-xl bg-[#344ABF] text-sm font-semibold text-white shadow-sm hover:bg-[#2a3ca6]"
             >
               <Printer className="mr-2 h-4 w-4" />
               {t('bill.confirmPrint')}

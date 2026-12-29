@@ -78,3 +78,21 @@
     animation: none;
   }
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .thermal-receipt-58 {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .thermal-receipt-80 {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}

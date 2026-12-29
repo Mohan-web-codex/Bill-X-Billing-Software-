@@ -40,11 +40,14 @@ export function ThermalReceiptPreview({
   >;
   tBill: (key: string) => string;
 }) {
-  const widthClass = settings.billPaperWidth === '58mm' ? 'max-w-[230px]' : 'max-w-[310px]';
+  const widthClass =
+    settings.billPaperWidth === '58mm'
+      ? 'max-w-[235px] thermal-receipt-58'
+      : 'max-w-[315px] thermal-receipt-80';
 
   return (
     <div
-      className={`mx-auto w-full ${widthClass} rounded-xl border border-dashed border-slate-300 bg-white p-4 font-mono text-[11px] leading-relaxed text-slate-900 shadow-sm`}
+      className={`mx-auto w-full ${widthClass} rounded-xl border border-dashed border-slate-300 bg-white p-4 font-mono text-[11px] leading-relaxed text-slate-900 shadow-sm tabular-nums`}
     >
       <div className="space-y-0.5 border-b border-dashed border-slate-300 pb-2.5 text-center">
         {settings.showLogo && store.logoUrl && (
@@ -152,14 +155,15 @@ export function printThermalReceipt(params: {
   if (typeof window === 'undefined') return;
   const { invoice, store, paperWidth, headerText, footerText, showGstin, showSku, tBill } = params;
   const mmWidth = paperWidth === '58mm' ? '58mm' : '80mm';
+  const fontSize = paperWidth === '58mm' ? '10px' : '11px';
 
   const rowsHtml = invoice.items
     .map(
       (it) => `
       <tr>
-        <td>${escapeHtml(it.itemNameSnapshot)}${showSku && it.skuSnapshot ? `<br/><small>${escapeHtml(it.skuSnapshot)}</small>` : ''}</td>
-        <td style="text-align:right">${escapeHtml(String(it.quantity))}</td>
-        <td style="text-align:right">${escapeHtml(formatINR(it.lineTotalPaise))}</td>
+        <td style="padding-right:4px">${escapeHtml(it.itemNameSnapshot)}${showSku && it.skuSnapshot ? `<br/><small style="color:#555">${escapeHtml(it.skuSnapshot)}</small>` : ''}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(String(it.quantity))}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(formatINR(it.lineTotalPaise))}</td>
       </tr>`,
     )
     .join('');
@@ -171,27 +175,31 @@ export function printThermalReceipt(params: {
   <title>${escapeHtml(invoice.invoiceNumber)}</title>
   <style>
     @page { size: ${mmWidth} auto; margin: 2mm; }
-    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: ${mmWidth}; margin: 0 auto; padding: 6px; font-size: 11px; color: #000; }
+    @media print {
+      html, body { width: ${mmWidth}; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: ${mmWidth}; margin: 0 auto; padding: 6px; font-size: ${fontSize}; color: #000; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #333; margin: 6px 0; }
-    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    table { width: 100%; border-collapse: collapse; font-size: ${paperWidth === '58mm' ? '9.5px' : '10.5px'}; }
     th, td { padding: 2px 0; vertical-align: top; }
-    .tot { font-weight: bold; font-size: 13px; }
+    .row { display: flex; justify-content: space-between; margin: 2px 0; }
+    .tot { font-weight: bold; font-size: ${paperWidth === '58mm' ? '12px' : '13px'}; display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
   <div class="center">
-    <div style="font-size:14px;font-weight:bold">${escapeHtml(store.name)}</div>
+    <div style="font-size:${paperWidth === '58mm' ? '13px' : '14px'};font-weight:bold">${escapeHtml(store.name)}</div>
     ${headerText ? `<div>${escapeHtml(headerText)}</div>` : ''}
-    <div style="font-size:10px">${escapeHtml(store.address)}</div>
-    <div style="font-size:10px">Ph: ${escapeHtml(store.phone)}</div>
-    ${showGstin && store.gstin ? `<div style="font-size:10px">GSTIN: ${escapeHtml(store.gstin)}</div>` : ''}
+    <div style="font-size:9.5px">${escapeHtml(store.address)}</div>
+    <div style="font-size:9.5px">Ph: ${escapeHtml(store.phone)}</div>
+    ${showGstin && store.gstin ? `<div style="font-size:9.5px;font-weight:bold">GSTIN: ${escapeHtml(store.gstin)}</div>` : ''}
   </div>
   <div class="line"></div>
   <div class="center" style="font-weight:bold">${escapeHtml(tBill('receipt.taxInvoice'))}</div>
-  <div>${escapeHtml(tBill('receipt.billNo'))}: <b>${escapeHtml(invoice.invoiceNumber)}</b></div>
-  <div>${escapeHtml(tBill('receipt.date'))}: ${escapeHtml(new Date(invoice.createdAt).toLocaleString('en-IN'))}</div>
-  <div>${escapeHtml(tBill('receipt.paymentMode'))}: <b>${escapeHtml(invoice.paymentMode)}</b></div>
+  <div class="row"><span>${escapeHtml(tBill('receipt.billNo'))}:</span><b>${escapeHtml(invoice.invoiceNumber)}</b></div>
+  <div class="row"><span>${escapeHtml(tBill('receipt.date'))}:</span><span>${escapeHtml(new Date(invoice.createdAt).toLocaleString('en-IN'))}</span></div>
+  <div class="row"><span>${escapeHtml(tBill('receipt.paymentMode'))}:</span><b>${escapeHtml(invoice.paymentMode)}</b></div>
   <div class="line"></div>
   <table>
     <thead>
@@ -204,13 +212,13 @@ export function printThermalReceipt(params: {
     <tbody>${rowsHtml}</tbody>
   </table>
   <div class="line"></div>
-  <div>${escapeHtml(tBill('receipt.subtotal'))}: <span style="float:right">${escapeHtml(formatINR(invoice.subtotalPaise))}</span></div>
-  <div>${escapeHtml(tBill('receipt.gst'))}: <span style="float:right">${escapeHtml(formatINR(invoice.taxPaise))}</span></div>
-  ${invoice.discountPaise > 0 ? `<div>${escapeHtml(tBill('receipt.discount'))}: <span style="float:right">-${escapeHtml(formatINR(invoice.discountPaise))}</span></div>` : ''}
+  <div class="row"><span>${escapeHtml(tBill('receipt.subtotal'))}</span><span>${escapeHtml(formatINR(invoice.subtotalPaise))}</span></div>
+  <div class="row"><span>${escapeHtml(tBill('receipt.gst'))}</span><span>${escapeHtml(formatINR(invoice.taxPaise))}</span></div>
+  ${invoice.discountPaise > 0 ? `<div class="row"><span>${escapeHtml(tBill('receipt.discount'))}</span><span>-${escapeHtml(formatINR(invoice.discountPaise))}</span></div>` : ''}
   <div class="line"></div>
-  <div class="tot">${escapeHtml(tBill('receipt.total'))}: <span style="float:right">${escapeHtml(formatINR(invoice.totalPaise))}</span></div>
+  <div class="tot"><span>${escapeHtml(tBill('receipt.total'))}</span><span>${escapeHtml(formatINR(invoice.totalPaise))}</span></div>
   <div class="line"></div>
-  <div class="center" style="font-size:10px">${escapeHtml(footerText || tBill('receipt.thankYou'))}</div>
+  <div class="center" style="font-size:9.5px">${escapeHtml(footerText || tBill('receipt.thankYou'))}</div>
 </body>
 </html>`;
 
