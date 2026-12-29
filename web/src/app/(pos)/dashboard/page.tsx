@@ -9,7 +9,9 @@ import {
   Download,
   IndianRupee,
   PackageX,
+  ReceiptText,
   ShoppingBag,
+  TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -35,6 +37,7 @@ import { analyticsApi, type AnalyticsOverviewResponse } from '@/lib/api';
 import { posDb } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
 import { exportAnalyticsPdf } from '@/lib/pdf-report';
+import { cn } from '@/lib/utils';
 
 function currentMonthStr(): string {
   const d = new Date();
@@ -243,6 +246,14 @@ export default function DashboardPage() {
       : copy.sort((a, b) => b.qtySold - a.qtySold);
   }, [data, leaderboardBy]);
 
+  const maxLeaderboardVal = useMemo(() => {
+    if (sortedTopProducts.length === 0) return 1;
+    return Math.max(
+      1,
+      ...sortedTopProducts.slice(0, 6).map((p) => (leaderboardBy === 'revenue' ? p.revenuePaise : p.qtySold)),
+    );
+  }, [sortedTopProducts, leaderboardBy]);
+
   const donutData = useMemo(() => {
     if (!data) return [];
     const cash = data.paymentSplit.cashPaise / 100;
@@ -283,6 +294,8 @@ export default function DashboardPage() {
     toast.success('Analytics PDF report downloaded');
   }
 
+  const growthPct = data?.kpis.salesGrowthPct ?? null;
+
   return (
     <div className="space-y-6">
       {/* Header & Filter Bar matching analytics.png */}
@@ -293,26 +306,28 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
             <button
               type="button"
               onClick={() => setFilterMode('month')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
                 filterMode === 'month'
                   ? 'bg-[#222026] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+                  : 'text-slate-600 hover:text-slate-900',
+              )}
             >
               Month
             </button>
             <button
               type="button"
               onClick={() => setFilterMode('custom')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
                 filterMode === 'custom'
                   ? 'bg-[#222026] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+                  : 'text-slate-600 hover:text-slate-900',
+              )}
             >
               Custom Range
             </button>
@@ -323,15 +338,17 @@ export default function DashboardPage() {
               <Calendar className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
               <Input
                 type="month"
+                aria-label="Filter month"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
-                className="h-10 w-44 rounded-xl border-slate-200 bg-white pl-9 text-sm"
+                className="h-10 w-44 rounded-xl border-slate-200 bg-white pl-9 text-sm tabular-nums"
               />
             </div>
           ) : (
             <div className="flex items-center gap-2">
               <Input
                 type="date"
+                aria-label="From date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="h-10 rounded-xl border-slate-200 bg-white text-xs"
@@ -339,6 +356,7 @@ export default function DashboardPage() {
               <span className="text-xs text-slate-400">to</span>
               <Input
                 type="date"
+                aria-label="To date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 className="h-10 rounded-xl border-slate-200 bg-white text-xs"
@@ -350,7 +368,7 @@ export default function DashboardPage() {
             type="button"
             onClick={handleExportPdf}
             disabled={!data}
-            className="h-10 rounded-xl bg-[#344ABF] px-4 text-xs font-semibold text-white hover:bg-[#2a3ca6]"
+            className="h-10 rounded-xl bg-[#344ABF] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#2a3ca6]"
           >
             <Download className="mr-1.5 h-4 w-4" />
             {t('dash.exportPdf')}
@@ -362,33 +380,51 @@ export default function DashboardPage() {
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-2xl bg-white p-5 shadow-sm" />
+            <div key={i} className="h-32 animate-pulse rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm" />
           ))}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm">
+          <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm transition-shadow hover:shadow-md">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   {t('dash.monthlySales')}
                 </span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DBD3F5]/60 text-[#344ABF]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DBD3F5]/70 text-[#344ABF]">
                   <IndianRupee className="h-4 w-4" />
                 </div>
               </div>
-              <p className="mt-3 font-mono text-2xl font-bold text-slate-900">
-                {formatINR(data?.kpis.totalSalesPaise ?? 0)}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {data?.kpis.salesGrowthPct !== null && data?.kpis.salesGrowthPct !== undefined
-                  ? `${data.kpis.salesGrowthPct >= 0 ? '+' : ''}${data.kpis.salesGrowthPct}% vs previous period`
-                  : `Period: ${data?.period.label}`}
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <p className="font-mono text-2xl font-bold tabular-nums text-slate-900">
+                  {formatINR(data?.kpis.totalSalesPaise ?? 0)}
+                </p>
+                {growthPct !== null && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                      growthPct >= 0
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-rose-50 text-rose-700',
+                    )}
+                  >
+                    {growthPct >= 0 ? (
+                      <TrendingUp className="h-3 w-3" />
+                    ) : (
+                      <TrendingDown className="h-3 w-3" />
+                    )}
+                    {growthPct >= 0 ? '+' : ''}
+                    {growthPct}%
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">
+                Period: <span className="font-medium text-slate-700">{data?.period.label}</span>
               </p>
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-none bg-[#222026] text-white shadow-sm">
+          <Card className="rounded-2xl border-none bg-[#222026] text-white shadow-md">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -396,16 +432,19 @@ export default function DashboardPage() {
                 </span>
                 <TrendingUp className="h-4 w-4 text-emerald-400" />
               </div>
-              <p className="mt-3 font-mono text-2xl font-bold">
+              <p className="mt-3 font-mono text-2xl font-bold tabular-nums">
                 {formatINR(data?.kpis.grossProfitPaise ?? 0)}
               </p>
-              <p className="mt-1 text-xs text-[#DBD3F5]">
-                Margin: <span className="font-semibold">{data?.kpis.grossMarginPct ?? 0}%</span>
-              </p>
+              <div className="mt-1.5 flex items-center justify-between text-xs">
+                <span className="text-[#DBD3F5]">Gross Margin</span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono font-semibold tabular-nums text-emerald-300">
+                  {data?.kpis.grossMarginPct ?? 0}%
+                </span>
+              </div>
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm">
+          <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm transition-shadow hover:shadow-md">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -415,11 +454,14 @@ export default function DashboardPage() {
                   <ShoppingBag className="h-4 w-4" />
                 </div>
               </div>
-              <p className="mt-3 font-mono text-2xl font-bold text-slate-900">
+              <p className="mt-3 font-mono text-2xl font-bold tabular-nums text-slate-900">
                 {data?.kpis.totalOrders ?? 0}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Avg bill: {formatINR(data?.kpis.averageOrderValuePaise ?? 0)}
+              <p className="mt-1.5 text-xs text-slate-500">
+                Avg bill:{' '}
+                <span className="font-mono font-semibold tabular-nums text-slate-700">
+                  {formatINR(data?.kpis.averageOrderValuePaise ?? 0)}
+                </span>
               </p>
             </CardContent>
           </Card>
@@ -436,14 +478,14 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
-                  <p className="font-mono text-2xl font-bold text-slate-900">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-slate-900">
                     {data?.kpis.lowStockCount ?? 0}
                   </p>
                   <span className="inline-flex items-center text-xs font-semibold text-[#344ABF]">
                     View items <ArrowUpRight className="ml-0.5 h-3.5 w-3.5" />
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">Click to review &amp; restock</p>
+                <p className="mt-1.5 text-xs text-slate-500">Click to review &amp; restock</p>
               </CardContent>
             </Card>
           </Link>
@@ -455,10 +497,10 @@ export default function DashboardPage() {
         <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm lg:col-span-8">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
-              <CardTitle className="text-base font-bold text-slate-900">Sales Trend</CardTitle>
+              <CardTitle className="text-base font-bold text-slate-900">Sales Analytics</CardTitle>
               <p className="text-xs text-slate-500">Daily revenue &amp; gross profit (INR)</p>
             </div>
-            <Badge variant="secondary" className="rounded-full bg-[#DBD3F5]/60 text-[#344ABF]">
+            <Badge variant="secondary" className="rounded-full bg-[#DBD3F5]/70 font-mono text-[#344ABF]">
               {data?.period.label || month}
             </Badge>
           </CardHeader>
@@ -470,21 +512,36 @@ export default function DashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={trendChartData}>
+                  <defs>
+                    <linearGradient id="billixSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#877FC1" stopOpacity={1} />
+                      <stop offset="100%" stopColor="#DBD3F5" stopOpacity={0.85} />
+                    </linearGradient>
+                    <linearGradient id="billixProfitGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#344ABF" stopOpacity={0.9} />
+                      <stop offset="100%" stopColor="#344ABF" stopOpacity={0.35} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <Tooltip
+                    cursor={{ fill: '#F5F6FA' }}
                     contentStyle={{
                       backgroundColor: '#222026',
                       border: 'none',
-                      borderRadius: '12px',
+                      borderRadius: '14px',
                       color: '#fff',
                       fontSize: '12px',
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.2)',
                     }}
-                    formatter={(val: number) => [`₹${val.toLocaleString('en-IN')}`, 'Amount']}
+                    formatter={(val: number, name: string) => [
+                      `₹${val.toLocaleString('en-IN')}`,
+                      name,
+                    ]}
                   />
-                  <Bar dataKey="salesRupees" name="Sales" fill="#877FC1" radius={[8, 8, 0, 0]} />
-                  <Bar dataKey="profitRupees" name="Profit" fill="#DBD3F5" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="salesRupees" name="Sales" fill="url(#billixSalesGrad)" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="profitRupees" name="Profit" fill="url(#billixProfitGrad)" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -511,26 +568,35 @@ export default function DashboardPage() {
                     <Cell fill="#222026" />
                     <Cell fill="#877FC1" />
                   </Pie>
-                  <Tooltip formatter={(val: number) => `₹${val.toLocaleString('en-IN')}`} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#222026',
+                      border: 'none',
+                      borderRadius: '12px',
+                      color: '#fff',
+                      fontSize: '12px',
+                    }}
+                    formatter={(val: number) => `₹${val.toLocaleString('en-IN')}`}
+                  />
                 </PieChart>
               </ResponsiveContainer>
             </div>
             <div className="mt-2 grid w-full grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
-              <div className="rounded-xl bg-[#f6f7f9] p-3">
+              <div className="rounded-xl bg-[#F5F6FA] p-3">
                 <div className="flex items-center gap-1.5 font-semibold text-slate-700">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#222026]" />
                   Cash ({data?.paymentSplit.cashCount ?? 0})
                 </div>
-                <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                <p className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                   {formatINR(data?.paymentSplit.cashPaise ?? 0)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#f6f7f9] p-3">
+              <div className="rounded-xl bg-[#F5F6FA] p-3">
                 <div className="flex items-center gap-1.5 font-semibold text-slate-700">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#877FC1]" />
                   QR ({data?.paymentSplit.qrCount ?? 0})
                 </div>
-                <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                <p className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                   {formatINR(data?.paymentSplit.qrPaise ?? 0)}
                 </p>
               </div>
@@ -553,51 +619,65 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setLeaderboardBy('qty')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                  leaderboardBy === 'qty' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-                }`}
+                className={cn(
+                  'rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors',
+                  leaderboardBy === 'qty' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
+                )}
               >
                 Qty
               </button>
               <button
                 type="button"
                 onClick={() => setLeaderboardBy('revenue')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                className={cn(
+                  'rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors',
                   leaderboardBy === 'revenue'
                     ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500'
-                }`}
+                    : 'text-slate-500',
+                )}
               >
                 Revenue
               </button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-2.5">
+          <CardContent className="space-y-3">
             {sortedTopProducts.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-400">No product sales recorded yet.</p>
             ) : (
-              sortedTopProducts.slice(0, 6).map((item, idx) => (
-                <div
-                  key={item.productId}
-                  className="flex items-center justify-between rounded-xl bg-[#f6f7f9] px-3.5 py-2.5"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#222026] text-xs font-bold text-white">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-800">{item.name}</p>
-                      <p className="text-xs text-slate-500">SKU: {item.sku}</p>
+              sortedTopProducts.slice(0, 6).map((item, idx) => {
+                const val = leaderboardBy === 'revenue' ? item.revenuePaise : item.qtySold;
+                const pct = Math.max(6, Math.round((val / maxLeaderboardVal) * 100));
+                return (
+                  <div
+                    key={item.productId}
+                    className="rounded-xl bg-[#F5F6FA] px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#222026] font-mono text-xs font-bold text-white">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-800">{item.name}</p>
+                          <p className="font-mono text-[11px] text-slate-500">SKU: {item.sku}</p>
+                        </div>
+                      </div>
+                      <div className="shrink-0 pl-3 text-right">
+                        <p className="font-mono text-sm font-bold tabular-nums text-slate-900">
+                          {formatINR(item.revenuePaise)}
+                        </p>
+                        <p className="text-[11px] tabular-nums text-slate-500">{item.qtySold} sold</p>
+                      </div>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#344ABF] to-[#877FC1]"
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
-                  <div className="text-right shrink-0 pl-3">
-                    <p className="font-mono text-sm font-bold text-slate-900">
-                      {formatINR(item.revenuePaise)}
-                    </p>
-                    <p className="text-xs text-slate-500">{item.qtySold} sold</p>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -650,7 +730,7 @@ export default function DashboardPage() {
                       className="flex items-center justify-between rounded-xl bg-amber-50/70 px-3 py-2 text-xs"
                     >
                       <span className="truncate font-medium text-slate-800">{d.name}</span>
-                      <span className="ml-2 shrink-0 font-mono font-semibold text-amber-900">
+                      <span className="ml-2 shrink-0 font-mono font-semibold tabular-nums text-amber-900">
                         {d.currentStockQty} left
                       </span>
                     </div>
@@ -661,6 +741,68 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Recent Activity Card matching analytics.png / analytics2.png */}
+      <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm">
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <ReceiptText className="h-4 w-4 text-[#344ABF]" />
+              Recent Bills
+            </CardTitle>
+            <p className="text-xs text-slate-500">Latest counter activity for this period</p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="rounded-xl text-xs font-semibold">
+            <Link href="/transactions">View All</Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {!data || data.recentInvoices.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-400">
+              No recent invoices yet. Create a bill in the POS Billing tab.
+            </p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {data.recentInvoices.slice(0, 6).map((inv) => (
+                <div
+                  key={inv.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#F5F6FA] px-4 py-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-slate-900">{inv.invoiceNumber}</span>
+                      <Badge
+                        className={cn(
+                          'rounded-full text-[10px]',
+                          inv.paymentMode === 'CASH'
+                            ? 'bg-slate-200 text-slate-800 hover:bg-slate-200'
+                            : 'bg-[#DBD3F5] text-[#344ABF] hover:bg-[#DBD3F5]',
+                        )}
+                      >
+                        {inv.paymentMode === 'CASH' ? 'CASH' : 'QR'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 truncate text-[11px] text-slate-500">
+                      {inv.customerName} • {inv.itemCount} item(s)
+                    </p>
+                  </div>
+                  <div className="shrink-0 pl-3 text-right">
+                    <p className="font-mono text-sm font-bold tabular-nums text-slate-900">
+                      {formatINR(inv.totalPaise)}
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      {new Date(inv.createdAt).toLocaleTimeString('en-IN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
