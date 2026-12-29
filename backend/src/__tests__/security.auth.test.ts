@@ -72,6 +72,43 @@ vi.mock('../lib/prisma', () => {
         settings: null,
         terminals: [],
       })),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: where.id,
+        ownerId: OWNER_ID,
+        ...data,
+        onboardingCompleted: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: STORE_ID,
+        ...data,
+        onboardingCompleted: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    },
+    terminal: {
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => ({
+        id: '66666666-6666-4666-8666-666666666666',
+        ...create,
+        createdAt: new Date(),
+      })),
+    },
+    storeSettings: {
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => ({
+        billPaperWidth: 'W80MM',
+        billHeaderText: '',
+        billFooterText: 'Thank you for shopping with us!',
+        showLogo: true,
+        showGstin: true,
+        showSku: false,
+        appLanguage: 'en',
+        billLanguage: 'en',
+        syncEnabled: true,
+        updatedAt: new Date(),
+        ...create,
+      })),
     },
     category: {
       findMany: vi.fn(async () => []),
@@ -84,6 +121,9 @@ vi.mock('../lib/prisma', () => {
       })),
     },
   };
+  (prismaMock as Record<string, unknown>).$transaction = vi.fn(
+    async (fn: (tx: typeof prismaMock) => Promise<unknown>) => fn(prismaMock),
+  );
   return { prisma: prismaMock };
 });
 
@@ -253,5 +293,46 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
     expect(() =>
       assertStoreOwnedKey(STORE_ID, `stores/${STORE_ID}/logos/../../secret.json`),
     ).toThrow();
+  });
+
+  it('returns structured fieldErrors for 9-digit phone and accepts blank optional GSTIN on onboarding', async () => {
+    const badPhoneRes = await request(app)
+      .post('/api/store/onboarding')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        name: 'Billix Mart',
+        address: '12 Anna Salai',
+        phone: '123456789',
+        upiVpa: 'billix@upi',
+        gstin: '',
+      });
+    expect(badPhoneRes.status).toBe(400);
+    expect(badPhoneRes.body.error).toBe('Please fix the highlighted fields');
+    expect(badPhoneRes.body.code).toBe('VALIDATION_ERROR');
+    expect(badPhoneRes.body.fieldErrors?.phone).toBe('Enter a valid 10-digit mobile number');
+
+    const okRes = await request(app)
+      .post('/api/store/onboarding')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        name: 'Billix Mart',
+        address: '12 Anna Salai',
+        phone: '9876543210',
+        upiVpa: 'billix@upi',
+        gstin: '',
+      });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.store.phone).toBe('+919876543210');
+    expect(okRes.body.store.gstin).toBeNull();
+    expect(okRes.headers['x-request-id']).toBeTruthy();
+    expect(okRes.headers['x-response-time']).toMatch(/ms$/);
+  });
+
+  it('exposes /api/health/ready with request-id and rate-limit headers', async () => {
+    const res = await request(app).get('/api/health/ready');
+    expect(res.status).toBe(200);
+    expect(res.body.ready).toBe(true);
+    expect(res.headers['x-request-id']).toBeTruthy();
+    expect(res.headers['x-ratelimit-limit']).toBeTruthy();
   });
 });

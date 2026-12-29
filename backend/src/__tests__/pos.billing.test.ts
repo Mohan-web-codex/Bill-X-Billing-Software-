@@ -529,14 +529,51 @@ describe('POS Stock Ledger, Cash/QR Checkout, Idempotency, Void & Analytics', ()
     const month = new Date().toISOString().slice(0, 7);
     const res = await request(app)
       .get(`/api/analytics/overview?month=${month}`)
-      .set('Authorization', 'Bearer pos-owner');
+      .set('Authorization', 'Bearer pos-owner')
+      .set('Accept-Encoding', 'gzip');
 
     expect(res.status).toBe(200);
+    expect(res.headers['content-encoding']).toBe('gzip');
+    expect(res.headers['x-response-time']).toMatch(/ms$/);
+    expect(res.headers['server-timing']).toContain('db;dur=');
     expect(res.body.kpis.totalSalesPaise).toBe(37000);
     expect(res.body.kpis.totalOrders).toBe(2);
     expect(res.body.kpis.grossProfitPaise).toBe(9000); // (27000-20000) + (10000-8000)
     expect(res.body.paymentSplit.cashPaise).toBe(27000);
     expect(res.body.paymentSplit.qrPaise).toBe(10000);
     expect(res.body.mostPurchased.length).toBe(2);
+  });
+
+  it('batches multi-item stock deductions into createMany on checkout and void', async () => {
+    const { prisma } = await import('../lib/prisma');
+    const createManySpy = prisma.stockLedger.createMany as unknown as ReturnType<typeof vi.fn>;
+    createManySpy.mockClear();
+
+    const invRes = await request(app)
+      .post('/api/invoices')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        storeId: STORE_ID,
+        terminalId: TERMINAL_ID,
+        idempotencyKey: 'idem-batch-001',
+        paymentMode: 'CASH',
+        items: [
+          { productId: PROD_RICE_ID, quantity: 2 },
+          { productId: PROD_SUGAR_ID, quantity: '1.5' },
+        ],
+      });
+    expect(invRes.status).toBe(201);
+    expect(createManySpy).toHaveBeenCalledTimes(1);
+    expect(computeStock(PROD_RICE_ID)).toBe(8);
+    expect(computeStock(PROD_SUGAR_ID)).toBe(18.5);
+
+    const voidRes = await request(app)
+      .post(`/api/invoices/${invRes.body.invoice.id}/void`)
+      .set('Authorization', 'Bearer pos-owner')
+      .send({ reason: 'Batched reversal test', managerPin: '2580' });
+    expect(voidRes.status).toBe(200);
+    expect(createManySpy).toHaveBeenCalledTimes(2);
+    expect(computeStock(PROD_RICE_ID)).toBe(10);
+    expect(computeStock(PROD_SUGAR_ID)).toBe(20);
   });
 });
