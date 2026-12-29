@@ -30,7 +30,11 @@ function getJwks(): ReturnType<typeof createRemoteJWKSet> {
     throw new AppError(503, 'AUTH_NOT_CONFIGURED', 'NEON_AUTH_JWKS_URL is not configured');
   }
   if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
-    cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+    cachedJwks = createRemoteJWKSet(new URL(jwksUrl), {
+      timeoutDuration: 15_000,
+      cooldownDuration: 30_000,
+      cacheMaxAge: 600_000,
+    });
     cachedJwksUrl = jwksUrl;
   }
   return cachedJwks;

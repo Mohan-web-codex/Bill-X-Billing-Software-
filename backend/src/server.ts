@@ -1,6 +1,10 @@
+import dns from 'node:dns';
 import { createApp } from './app';
 import { getEnv } from './config/env';
 import { logger } from './config/logger';
+
+// Prefer IPv4 DNS results so Windows/cloud runtimes avoid 30s+ IPv6 fallback stalls on Neon endpoints
+dns.setDefaultResultOrder('ipv4first');
 
 const env = getEnv();
 const app = createApp();

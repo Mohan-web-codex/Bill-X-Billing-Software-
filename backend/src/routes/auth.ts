@@ -167,13 +167,21 @@ async function callBetterAuth(
         method: options.method ?? 'POST',
         headers,
         body: bodyStr,
-        timeoutMs: 8000,
+        timeoutMs: 12_000,
       });
     } catch (err) {
       lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      }
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error('Upstream auth request failed');
+  const detail = lastErr instanceof Error ? lastErr.message : 'Upstream auth request failed';
+  throw new AppError(
+    503,
+    'AUTH_UPSTREAM_UNAVAILABLE',
+    `Authentication service temporarily unreachable (${detail})`,
+  );
 }
 
 function buildCookieString(setCookies: string[]): string {
