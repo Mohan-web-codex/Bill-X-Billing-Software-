@@ -425,23 +425,44 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-none bg-[#222026] text-white shadow-md">
+          <Card className="rounded-[22px] border-none bg-[#222026] text-white shadow-[0_14px_34px_rgba(34,32,38,0.18)]">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                   {t('dash.grossProfit')}
                 </span>
-                <TrendingUp className="h-4 w-4 text-emerald-400" />
-              </div>
-              <p className="mt-3 font-mono text-2xl font-bold tabular-nums">
-                {formatINR(data?.kpis.grossProfitPaise ?? 0)}
-              </p>
-              <div className="mt-1.5 flex items-center justify-between text-xs">
-                <span className="text-[#DBD3F5]">Gross Margin</span>
-                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono font-semibold tabular-nums text-emerald-300">
-                  {data?.kpis.grossMarginPct ?? 0}%
+                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-emerald-300">
+                  {data?.kpis.grossMarginPct ?? 0}% Margin
                 </span>
               </div>
+              <p className="mt-2.5 font-mono text-2xl font-bold tabular-nums">
+                {formatINR(data?.kpis.grossProfitPaise ?? 0)}
+              </p>
+              {(() => {
+                const cashP = data?.paymentSplit.cashPaise ?? 0;
+                const qrP = data?.paymentSplit.qrPaise ?? 0;
+                const tot = cashP + qrP;
+                const cashPct = tot > 0 ? Math.round((cashP / tot) * 100) : 50;
+                const qrPct = 100 - cashPct;
+                return (
+                  <div className="mt-3 space-y-1.5">
+                    <div className="flex h-3 w-full overflow-hidden rounded-md bg-white/10 p-0.5">
+                      <div
+                        className="h-full rounded-sm bg-[#877FC1] transition-all duration-300"
+                        style={{ width: `${Math.max(8, cashPct)}%` }}
+                      />
+                      <div
+                        className="ml-0.5 h-full rounded-sm bg-[#FCFCFE] transition-all duration-300"
+                        style={{ width: `${Math.max(8, qrPct)}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[10px] font-medium tabular-nums text-slate-300">
+                      <span>Cash {cashPct}%</span>
+                      <span>QR {qrPct}%</span>
+                    </div>
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 
@@ -495,15 +516,21 @@ export default function DashboardPage() {
 
       {/* Charts Row */}
       <div className="grid gap-5 lg:grid-cols-12">
-        <Card className="rounded-2xl border-slate-200/80 bg-white shadow-sm lg:col-span-8">
+        <Card className="billix-card lg:col-span-8">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle className="text-base font-bold text-slate-900">Sales Analytics</CardTitle>
               <p className="text-xs text-slate-500">Daily revenue &amp; gross profit (INR)</p>
             </div>
-            <Badge variant="secondary" className="rounded-full bg-[#DBD3F5]/70 font-mono text-[#344ABF]">
-              {data?.period.label || month}
-            </Badge>
+            <div className="flex items-center gap-2">
+              <span className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 sm:inline-flex">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#877FC1]" /> Sales
+                <span className="ml-1.5 h-2.5 w-2.5 rounded-full bg-[#344ABF]" /> Profit
+              </span>
+              <Badge variant="secondary" className="rounded-full bg-[#DBD3F5]/70 font-mono text-[#344ABF]">
+                {data?.period.label || month}
+              </Badge>
+            </div>
           </CardHeader>
           <CardContent className="h-72 pt-2">
             {trendChartData.length === 0 ? (
@@ -648,7 +675,14 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             {sortedTopProducts.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-400">No product sales recorded yet.</p>
+              <EmptyState
+                icon={ShoppingBag}
+                title="No product sales yet"
+                description="Top selling SKUs with gross profit and unit volume appear here after checkout."
+                actionLabel="Go to Billing"
+                actionHref="/billing"
+                className="py-6"
+              />
             ) : (
               sortedTopProducts.slice(0, 6).map((item, idx) => {
                 const val = leaderboardBy === 'revenue' ? item.revenuePaise : item.qtySold;

@@ -143,9 +143,11 @@ export function exportAnalyticsPdf(params: {
     doc.setPage(i);
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
-    doc.text(`Bill-X (Billix) POS Report • Page ${i} of ${pageCount}`, 105, 290, {
-      align: 'center',
-    });
+    doc.text(
+      `Bill-X (Billix) Executive Analytics • Cash vs QR Two-Mode POS • Page ${i} of ${pageCount}`,
+      14,
+      290,
+    );
   }
 
   const safeLabel = analytics.period.label.replace(/[^a-zA-Z0-9_-]/g, '_');
