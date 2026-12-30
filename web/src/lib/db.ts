@@ -1,7 +1,27 @@
 'use client';
 
 import Dexie, { type Table } from 'dexie';
-import type { BillPaperWidth, PaymentMode, SupportedLanguage, TaxMode, UnitType } from '@billix/shared';
+import type {
+  BillPaperWidth,
+  PaymentMode,
+  PrinterConnectionType,
+  PrinterDeviceDTO,
+  ReceiptTemplateDTO,
+  SupportedLanguage,
+  TaxMode,
+  UnitType,
+} from '@billix/shared';
+
+export interface LocalPairedDevice {
+  printerId: string;
+  storeId: string;
+  connectionType: PrinterConnectionType;
+  deviceName: string;
+  vendorId?: number;
+  productId?: number;
+  bluetoothDeviceId?: string;
+  updatedAt: string;
+}
 
 export interface LocalCategory {
   id: string;
@@ -126,6 +146,9 @@ class BillixPosDatabase extends Dexie {
   heldCarts!: Table<LocalHeldCart, string>;
   offlineInvoices!: Table<LocalOfflineInvoice, string>;
   invoicesCache!: Table<LocalInvoiceCache, string>;
+  printers!: Table<PrinterDeviceDTO, string>;
+  receiptTemplates!: Table<ReceiptTemplateDTO, string>;
+  pairedDevices!: Table<LocalPairedDevice, string>;
   syncMeta!: Table<LocalStoreMeta, string>;
 
   constructor() {
@@ -146,6 +169,18 @@ class BillixPosDatabase extends Dexie {
       heldCarts: 'id, storeId, terminalId, updatedAt',
       offlineInvoices: 'idempotencyKey, storeId, syncStatus, createdAt, nextRetryAt',
       invoicesCache: 'id, storeId, invoiceNumber, createdAt',
+      syncMeta: 'key',
+    });
+    this.version(3).stores({
+      categories: 'id, storeId, name',
+      products: 'id, storeId, categoryId, sku, barcode, name, isActive',
+      customers: 'id, storeId, name, phone',
+      heldCarts: 'id, storeId, terminalId, updatedAt',
+      offlineInvoices: 'idempotencyKey, storeId, syncStatus, createdAt, nextRetryAt',
+      invoicesCache: 'id, storeId, invoiceNumber, createdAt',
+      printers: 'id, storeId, isDefault, connectionType',
+      receiptTemplates: 'id, storeId, isDefault, language',
+      pairedDevices: 'printerId, storeId, connectionType',
       syncMeta: 'key',
     });
   }
@@ -353,6 +388,65 @@ export async function seedStandaloneDemoData(): Promise<StandaloneStoreConfig> {
       effectiveLowStockThreshold: 10,
       currentStockQty: 8,
       isActive: true,
+      updatedAt: now,
+    },
+  ]);
+
+  await posDb.printers.bulkPut([
+    {
+      id: '00000000-0000-4000-8000-000000000301',
+      storeId: STANDALONE_STORE_ID,
+      name: 'System Thermal Printer (80mm)',
+      connectionType: 'SYSTEM_PRINT',
+      paperWidth: '80mm',
+      address: null,
+      port: 9100,
+      autoCut: true,
+      openCashDrawer: false,
+      isDefault: true,
+      isActive: true,
+      lastTestedAt: now,
+      lastStatus: 'system_print_ready',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+
+  await posDb.receiptTemplates.bulkPut([
+    {
+      id: '00000000-0000-4000-8000-000000000401',
+      storeId: STANDALONE_STORE_ID,
+      name: 'Standard English 80mm',
+      language: 'en',
+      paperWidth: '80mm',
+      headerTitle: 'BILLIX STANDALONE MART',
+      subHeader: 'GST Retail Tax Invoice',
+      showLogo: true,
+      showGstin: true,
+      showHsn: false,
+      showTaxBreakup: true,
+      showUpiQr: true,
+      footerText: 'Thank you for shopping with us!',
+      isDefault: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000402',
+      storeId: STANDALONE_STORE_ID,
+      name: 'தமிழ் ரசீது 80mm',
+      language: 'ta',
+      paperWidth: '80mm',
+      headerTitle: 'பில்லிக்ஸ் ஸ்டோர்',
+      subHeader: 'சில்லறை விற்பனை வரி ரசீது',
+      showLogo: true,
+      showGstin: true,
+      showHsn: false,
+      showTaxBreakup: true,
+      showUpiQr: true,
+      footerText: 'வாங்கியதற்கு நன்றி! மீண்டும் வருக!',
+      isDefault: false,
+      createdAt: now,
       updatedAt: now,
     },
   ]);

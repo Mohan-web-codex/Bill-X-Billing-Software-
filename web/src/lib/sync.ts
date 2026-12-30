@@ -32,7 +32,16 @@ export async function syncPullStore(storeId: string): Promise<{ productsCount: n
 
   await posDb.transaction(
     'rw',
-    [posDb.categories, posDb.products, posDb.customers, posDb.heldCarts, posDb.invoicesCache, posDb.syncMeta],
+    [
+      posDb.categories,
+      posDb.products,
+      posDb.customers,
+      posDb.heldCarts,
+      posDb.invoicesCache,
+      posDb.printers,
+      posDb.receiptTemplates,
+      posDb.syncMeta,
+    ],
     async () => {
       if (data.categories.length > 0) {
         await posDb.categories.bulkPut(data.categories as unknown as LocalCategory[]);
@@ -48,6 +57,18 @@ export async function syncPullStore(storeId: string): Promise<{ productsCount: n
       }
       if (data.invoices.length > 0) {
         await posDb.invoicesCache.bulkPut(data.invoices as unknown as LocalInvoiceCache[]);
+      }
+      if (data.printers) {
+        await posDb.printers.where('storeId').equals(storeId).delete();
+        if (data.printers.length > 0) {
+          await posDb.printers.bulkPut(data.printers);
+        }
+      }
+      if (data.receiptTemplates) {
+        await posDb.receiptTemplates.where('storeId').equals(storeId).delete();
+        if (data.receiptTemplates.length > 0) {
+          await posDb.receiptTemplates.bulkPut(data.receiptTemplates);
+        }
       }
       await posDb.syncMeta.put({ key: `last_pull_${storeId}`, value: data.serverTime });
     },

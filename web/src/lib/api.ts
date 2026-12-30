@@ -3,6 +3,9 @@
 import type {
   BillPaperWidth,
   PaymentMode,
+  PrinterConnectionType,
+  PrinterDeviceDTO,
+  ReceiptTemplateDTO,
   SecurityAuditLogDTO,
   SupportedLanguage,
   TaxMode,
@@ -598,6 +601,8 @@ export const syncApi = {
       serverTime: string;
       store: StoreDTO;
       settings: StoreSettingsDTO | null;
+      printers?: PrinterDeviceDTO[];
+      receiptTemplates?: ReceiptTemplateDTO[];
       categories: Array<Record<string, unknown>>;
       products: Array<Record<string, unknown>>;
       customers: Array<Record<string, unknown>>;
@@ -610,4 +615,101 @@ export const syncApi = {
       invoices: Array<{ idempotencyKey: string; status: string; invoiceNumber?: string; error?: string }>;
       syncedHeldCarts: number;
     }>('/api/sync/push', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export const printersApi = {
+  list: () => apiFetch<{ printers: PrinterDeviceDTO[] }>('/api/printers'),
+  create: (body: {
+    name: string;
+    connectionType: PrinterConnectionType;
+    paperWidth: BillPaperWidth;
+    address?: string;
+    port?: number;
+    autoCut?: boolean;
+    openCashDrawer?: boolean;
+    isDefault?: boolean;
+    isActive?: boolean;
+  }) =>
+    apiFetch<{ printer: PrinterDeviceDTO }>('/api/printers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (id: string, body: Partial<PrinterDeviceDTO>) =>
+    apiFetch<{ printer: PrinterDeviceDTO }>(`/api/printers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  delete: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/printers/${id}`, { method: 'DELETE' }),
+  setDefault: (id: string) =>
+    apiFetch<{ printer: PrinterDeviceDTO }>(`/api/printers/${id}/set-default`, {
+      method: 'POST',
+    }),
+  test: (id: string, body?: { templateId?: string; language?: SupportedLanguage }) =>
+    apiFetch<{
+      dispatched: boolean;
+      mode: 'tcp_raw' | 'client_transport' | 'system_print' | 'system_fallback';
+      fallbackRequired: boolean;
+      latencyMs: number;
+      reason: string | null;
+      printer: PrinterDeviceDTO;
+      escPosBase64: string;
+    }>(`/api/printers/${id}/test`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
+  print: (
+    id: string,
+    body: {
+      templateId?: string;
+      language?: SupportedLanguage;
+      escPosBase64?: string;
+      invoice?: Record<string, unknown>;
+    },
+  ) =>
+    apiFetch<{
+      dispatched: boolean;
+      mode: 'tcp_raw' | 'client_transport' | 'system_print' | 'system_fallback';
+      fallbackRequired: boolean;
+      latencyMs: number;
+      reason: string | null;
+      printer: PrinterDeviceDTO;
+      escPosBase64: string;
+    }>(`/api/printers/${id}/print`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
+export const templatesApi = {
+  list: () => apiFetch<{ templates: ReceiptTemplateDTO[] }>('/api/receipt-templates'),
+  create: (body: {
+    name: string;
+    language: SupportedLanguage;
+    paperWidth: BillPaperWidth;
+    headerTitle?: string;
+    subHeader?: string;
+    showLogo?: boolean;
+    showGstin?: boolean;
+    showHsn?: boolean;
+    showTaxBreakup?: boolean;
+    showUpiQr?: boolean;
+    footerText?: string;
+    isDefault?: boolean;
+  }) =>
+    apiFetch<{ template: ReceiptTemplateDTO }>('/api/receipt-templates', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (id: string, body: Partial<ReceiptTemplateDTO>) =>
+    apiFetch<{ template: ReceiptTemplateDTO }>(`/api/receipt-templates/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  delete: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/receipt-templates/${id}`, { method: 'DELETE' }),
+  setDefault: (id: string) =>
+    apiFetch<{ template: ReceiptTemplateDTO }>(`/api/receipt-templates/${id}/set-default`, {
+      method: 'POST',
+    }),
 };
