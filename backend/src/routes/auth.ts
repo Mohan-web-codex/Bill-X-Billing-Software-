@@ -462,11 +462,27 @@ authRouter.post(
 
 authRouter.get('/oauth/google', (req, res) => {
   const baseUrl = getEnv().NEON_AUTH_URL;
-  const origin = getAllowedOrigins()[0] ?? 'http://localhost:3000';
+  const origins = getAllowedOrigins();
+  const origin = origins[0] ?? 'http://localhost:3000';
   const requestedRedirect = typeof req.query.redirectTo === 'string' ? req.query.redirectTo : '';
-  const safeRedirect = getAllowedOrigins().some((o) => requestedRedirect.startsWith(o))
-    ? requestedRedirect
-    : `${origin}/login`;
+  let safeRedirect = `${origin}/login`;
+  if (requestedRedirect) {
+    try {
+      const parsedRedirect = new URL(requestedRedirect);
+      const isAllowedOrigin = origins.some((allowed) => {
+        try {
+          return new URL(allowed).origin === parsedRedirect.origin;
+        } catch {
+          return false;
+        }
+      });
+      if (isAllowedOrigin) {
+        safeRedirect = parsedRedirect.toString();
+      }
+    } catch {
+      // ignore invalid redirectTo
+    }
+  }
 
   if (!baseUrl) {
     res.status(503).json({ enabled: false, url: null });

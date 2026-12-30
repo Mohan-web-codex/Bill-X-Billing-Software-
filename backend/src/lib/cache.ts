@@ -78,6 +78,68 @@ export function invalidateStoreCache(storeId: string): void {
   }
 }
 
+export const MAX_PIN_ATTEMPTS = 5;
+export const PIN_LOCKOUT_MS = 15 * 60 * 1000;
+
+interface PinAttemptState {
+  attempts: number;
+  lockedUntil: number | null;
+  updatedAt: number;
+}
+
+const pinAttemptStore = new Map<string, PinAttemptState>();
+
+export function getPinLockoutState(key: string): {
+  locked: boolean;
+  remainingMs: number;
+  attempts: number;
+} {
+  const entry = pinAttemptStore.get(key);
+  if (!entry) return { locked: false, remainingMs: 0, attempts: 0 };
+  const now = Date.now();
+  if (entry.lockedUntil !== null) {
+    if (now < entry.lockedUntil) {
+      return { locked: true, remainingMs: entry.lockedUntil - now, attempts: entry.attempts };
+    }
+    pinAttemptStore.delete(key);
+    return { locked: false, remainingMs: 0, attempts: 0 };
+  }
+  if (now - entry.updatedAt > PIN_LOCKOUT_MS) {
+    pinAttemptStore.delete(key);
+    return { locked: false, remainingMs: 0, attempts: 0 };
+  }
+  return { locked: false, remainingMs: 0, attempts: entry.attempts };
+}
+
+export function recordFailedPinAttempt(key: string): {
+  locked: boolean;
+  remainingMs: number;
+  remainingAttempts: number;
+} {
+  const current = getPinLockoutState(key);
+  const attempts = current.attempts + 1;
+  const now = Date.now();
+  if (attempts >= MAX_PIN_ATTEMPTS) {
+    const lockedUntil = now + PIN_LOCKOUT_MS;
+    pinAttemptStore.set(key, { attempts, lockedUntil, updatedAt: now });
+    return { locked: true, remainingMs: PIN_LOCKOUT_MS, remainingAttempts: 0 };
+  }
+  pinAttemptStore.set(key, { attempts, lockedUntil: null, updatedAt: now });
+  return {
+    locked: false,
+    remainingMs: 0,
+    remainingAttempts: Math.max(0, MAX_PIN_ATTEMPTS - attempts),
+  };
+}
+
+export function clearPinAttemptFailures(key: string): void {
+  pinAttemptStore.delete(key);
+}
+
+export function resetAllPinLockouts(): void {
+  pinAttemptStore.clear();
+}
+
 export function clearAllBackendCaches(): void {
   userProfileByAuthId.clear();
   storeBundleById.clear();

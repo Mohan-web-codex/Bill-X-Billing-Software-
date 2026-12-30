@@ -1,9 +1,17 @@
+import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import type { NextFunction, Request, Response } from 'express';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { UserRole, type UserProfile } from '@prisma/client';
 import { getEnv } from '../config/env';
-import { getCachedUserProfile, setCachedUserProfile } from '../lib/cache';
+import {
+  clearPinAttemptFailures,
+  getCachedUserProfile,
+  getPinLockoutState,
+  recordFailedPinAttempt,
+  resetAllPinLockouts,
+  setCachedUserProfile,
+} from '../lib/cache';
 import { prisma } from '../lib/prisma';
 import { AppError } from './errorHandler';
 
@@ -57,14 +65,53 @@ export function setTestTokenVerifier(verifier: TokenVerifierFn | null): void {
   customTokenVerifier = verifier;
 }
 
+/** Constant-time string comparison via fixed-length SHA-256 digests. */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+export function resetPinLockouts(): void {
+  resetAllPinLockouts();
+}
+
 export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   if (customTokenVerifier && getEnv().NODE_ENV === 'test') {
-    return customTokenVerifier(token);
+    const payload = await customTokenVerifier(token);
+    if (typeof payload.sub !== 'string' || payload.sub.trim().length === 0) {
+      throw new Error('Missing JWT sub claim');
+    }
+    return payload;
   }
   const jwks = getJwks();
   const { payload } = await jwtVerify(token, jwks, {
     clockTolerance: 30,
+    requiredClaims: ['sub'],
   });
+
+  if (typeof payload.sub !== 'string' || payload.sub.trim().length === 0) {
+    throw new Error('Missing JWT sub claim');
+  }
+  if (typeof payload.exp !== 'number') {
+    throw new Error('Missing JWT exp claim');
+  }
+
+  const authUrl = getEnv().NEON_AUTH_URL;
+  if (authUrl && typeof payload.iss === 'string' && payload.iss.length > 0) {
+    let expectedOrigin: string;
+    let actualOrigin: string;
+    try {
+      expectedOrigin = new URL(authUrl).origin;
+      actualOrigin = new URL(payload.iss).origin;
+    } catch {
+      throw new Error('Invalid JWT issuer claim');
+    }
+    if (!timingSafeStringEqual(actualOrigin, expectedOrigin)) {
+      throw new Error('JWT issuer mismatch');
+    }
+  }
+
   return payload;
 }
 
@@ -205,13 +252,26 @@ export function requireRole(...roles: UserRole[]) {
 
 /**
  * Verifies a 4–6 digit Manager/Owner PIN using Argon2 against authorized profiles in the store.
- * Returns the approving UserProfile so audit records (CreditNote, Void, Ledger) trace who authorized it.
+ * Enforces per-actor brute-force lockout (5 failures -> 15-minute cooldown) and returns the
+ * approving UserProfile so audit records trace who authorized the override.
  */
 export async function verifyManagerPin(
   storeId: string,
   pin: string,
   actorProfile?: UserProfile,
 ): Promise<UserProfile> {
+  const lockKey = `${storeId}:${actorProfile?.id ?? 'store'}`;
+  const lockState = getPinLockoutState(lockKey);
+  if (lockState.locked) {
+    const mins = Math.max(1, Math.ceil(lockState.remainingMs / 60_000));
+    throw new AppError(
+      423,
+      'MANAGER_PIN_LOCKED',
+      `Too many failed Manager PIN attempts. Try again in ${mins} minute(s).`,
+      { retryAfterSeconds: Math.ceil(lockState.remainingMs / 1000) },
+    );
+  }
+
   if (
     actorProfile &&
     actorProfile.storeId === storeId &&
@@ -220,6 +280,7 @@ export async function verifyManagerPin(
   ) {
     const actorMatches = await argon2.verify(actorProfile.managerPinHash, pin);
     if (actorMatches) {
+      clearPinAttemptFailures(lockKey);
       return actorProfile;
     }
   }
@@ -235,9 +296,26 @@ export async function verifyManagerPin(
   for (const manager of managers) {
     if (!manager.managerPinHash) continue;
     if (await argon2.verify(manager.managerPinHash, pin)) {
+      clearPinAttemptFailures(lockKey);
       return manager;
     }
   }
 
-  throw new AppError(403, 'INVALID_MANAGER_PIN', 'Invalid Manager PIN');
+  const failure = recordFailedPinAttempt(lockKey);
+  if (failure.locked) {
+    const mins = Math.max(1, Math.ceil(failure.remainingMs / 60_000));
+    throw new AppError(
+      423,
+      'MANAGER_PIN_LOCKED',
+      `Too many failed Manager PIN attempts. Try again in ${mins} minute(s).`,
+      { retryAfterSeconds: Math.ceil(failure.remainingMs / 1000) },
+    );
+  }
+
+  throw new AppError(
+    403,
+    'INVALID_MANAGER_PIN',
+    `Invalid Manager PIN (${failure.remainingAttempts} attempt(s) remaining)`,
+    { remainingAttempts: failure.remainingAttempts },
+  );
 }
