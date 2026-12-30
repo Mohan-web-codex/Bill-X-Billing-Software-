@@ -74,13 +74,14 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
             title={isCollapsed ? t(item.labelKey) : undefined}
             className={cn(
-              'group relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+              'group relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DBD3F5]',
               isCollapsed && 'justify-center px-2',
               active
                 ? 'bg-white text-[#222026] shadow-sm'
-                : 'text-slate-300 hover:bg-white/10 hover:text-white',
+                : 'text-slate-200 hover:bg-white/10 hover:text-white',
             )}
           >
             <Icon
@@ -101,6 +102,12 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-[#F5F6FA] text-slate-900">
+      <a
+        href="#pos-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[#222026] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to POS content
+      </a>
       {/* Persistent Dark Obsidian Sidebar matching analytics.png */}
       <aside
         className={cn(
@@ -145,7 +152,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
                 <p className="truncate text-xs font-semibold text-white">
                   {user?.name || 'Operator'}
                 </p>
-                <p className="truncate text-[11px] text-slate-400">{user?.email || ''}</p>
+                <p className="truncate text-[11px] text-slate-300">{user?.email || ''}</p>
               </div>
             )}
             <button
@@ -243,6 +250,14 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => void triggerSync()}
               disabled={syncing}
+              aria-live="polite"
+              aria-label={
+                isStandalone
+                  ? t('status.standalone')
+                  : isOnline
+                    ? `${t('status.online')} (${pendingSyncCount} pending)`
+                    : `${t('status.offline')} (${pendingSyncCount} pending)`
+              }
               title="Click to sync offline queue"
               className={cn(
                 'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
@@ -291,7 +306,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-7">
+        <main id="pos-main" tabIndex={-1} className="flex-1 p-4 focus:outline-none lg:p-7">
           {loading ? (
             <div className="space-y-6">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
