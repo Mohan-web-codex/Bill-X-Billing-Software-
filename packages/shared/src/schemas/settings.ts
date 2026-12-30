@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const billPaperWidthSchema = z.enum(['58mm', '80mm']);
-export const supportedLanguageSchema = z.enum(['en', 'ta', 'hi']);
+export const supportedLanguageSchema = z.enum(['en', 'ta']);
 
 export const storeSettingsUpdateSchema = z.object({
   billPaperWidth: billPaperWidthSchema.default('80mm'),

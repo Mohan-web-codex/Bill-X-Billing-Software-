@@ -30,7 +30,51 @@ export type KhataEntryType = 'DEBIT' | 'PAYMENT';
 
 export type BillPaperWidth = '58mm' | '80mm';
 
-export type SupportedLanguage = 'en' | 'ta' | 'hi';
+export type SupportedLanguage = 'en' | 'ta';
+
+export type PrinterConnectionType =
+  | 'USB'
+  | 'WIRED_LAN'
+  | 'BLUETOOTH'
+  | 'WIFI'
+  | 'SYSTEM_PRINT';
+
+export interface PrinterDeviceDTO {
+  id: string;
+  storeId: string;
+  name: string;
+  connectionType: PrinterConnectionType;
+  paperWidth: BillPaperWidth;
+  address: string | null;
+  port: number;
+  autoCut: boolean;
+  openCashDrawer: boolean;
+  isDefault: boolean;
+  isActive: boolean;
+  lastTestedAt: string | null;
+  lastStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReceiptTemplateDTO {
+  id: string;
+  storeId: string;
+  name: string;
+  language: SupportedLanguage;
+  paperWidth: BillPaperWidth;
+  headerTitle: string;
+  subHeader: string;
+  showLogo: boolean;
+  showGstin: boolean;
+  showHsn: boolean;
+  showTaxBreakup: boolean;
+  showUpiQr: boolean;
+  footerText: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface UserProfileDTO {
   id: string;

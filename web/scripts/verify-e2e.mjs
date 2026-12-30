@@ -159,7 +159,7 @@ async function main() {
     await page.waitForSelector('text=E2E Super Mart', { timeout: 30000 });
     console.log('[PASS] Onboarding inline validation + blank GSTIN -> /dashboard');
 
-    // 4. Settings: Manager PIN (2580), 58mm/80mm & Tamil/Hindi/English bill preview
+    // 4. Settings: Manager PIN (2580), 58mm/80mm & Tamil/English bill preview
     await page.goto(`${WEB_URL}/settings`, { waitUntil: 'networkidle' });
     await assertNoHorizontalOverflow(page, '/settings', '1440x900');
     await page.click('button[role="tab"]:has-text("Staff & PIN")');
@@ -173,8 +173,6 @@ async function main() {
     const selects = page.locator('select');
     await selects.nth(1).selectOption('ta');
     await page.waitForSelector('text=Live 58mm Bill Preview (TA)', { timeout: 5000 });
-    await selects.nth(1).selectOption('hi');
-    await page.waitForSelector('text=Live 58mm Bill Preview (HI)', { timeout: 5000 });
     await selects.nth(1).selectOption('en');
     await page.click('button:has-text("80mm Thermal Roll")');
     await page.click('button:has-text("Save Template & Languages")');

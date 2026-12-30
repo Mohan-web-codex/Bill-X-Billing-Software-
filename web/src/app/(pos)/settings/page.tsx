@@ -472,7 +472,6 @@ export default function SettingsPage() {
                       >
                         <option value="en">English (en)</option>
                         <option value="ta">தமிழ் (ta)</option>
-                        <option value="hi">हिन्दी (hi)</option>
                       </select>
                     </div>
                     <div className="space-y-1.5">
@@ -488,7 +487,6 @@ export default function SettingsPage() {
                       >
                         <option value="en">English (en)</option>
                         <option value="ta">தமிழ் (ta)</option>
-                        <option value="hi">हिन्दी (hi)</option>
                       </select>
                     </div>
                   </div>

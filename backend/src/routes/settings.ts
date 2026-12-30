@@ -27,8 +27,8 @@ export function formatStoreSettings(settings: StoreSettings) {
     showLogo: settings.showLogo,
     showGstin: settings.showGstin,
     showSku: settings.showSku,
-    appLanguage: settings.appLanguage,
-    billLanguage: settings.billLanguage,
+    appLanguage: settings.appLanguage === 'ta' ? ('ta' as const) : ('en' as const),
+    billLanguage: settings.billLanguage === 'ta' ? ('ta' as const) : ('en' as const),
     syncEnabled: settings.syncEnabled,
     updatedAt: settings.updatedAt.toISOString(),
   };

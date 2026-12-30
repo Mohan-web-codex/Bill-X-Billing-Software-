@@ -112,62 +112,9 @@ const TA: Dictionary = {
   'set.title': 'கடை அமைப்புகள்',
 };
 
-const HI: Dictionary = {
-  'nav.dashboard': 'डैशबोर्ड',
-  'nav.billing': 'बिलिंग',
-  'nav.inventory': 'इन्वेंटरी',
-  'nav.transactions': 'लेन-देन',
-  'nav.operations': 'संचालन',
-  'nav.settings': 'सेटिंग्स',
-  'nav.logout': 'लॉगआउट',
-  'status.online': 'ऑनलाइन व सिंक',
-  'status.offline': 'ऑफ़लाइन मोड',
-  'status.standalone': 'स्टैंडअलोन ऑफ़लाइन',
-  'status.pending': 'सिंक बाकी',
-  'dash.title': 'अवलोकन',
-  'dash.subtitle': 'मासिक बिक्री और स्टॉक विश्लेषण',
-  'dash.exportPdf': 'PDF डाउनलोड',
-  'dash.monthlySales': 'मासिक बिक्री',
-  'dash.grossProfit': 'सकल लाभ',
-  'dash.totalOrders': 'कुल ऑर्डर',
-  'dash.lowStock': 'कम स्टॉक अलर्ट',
-  'bill.searchPlaceholder': 'बारकोड स्कैन करें या खोजें (F2)...',
-  'bill.allProducts': 'सभी उत्पाद',
-  'bill.cartDetails': 'बिल विवरण',
-  'bill.holdBill': 'बिल होल्ड करें',
-  'bill.heldBills': 'होल्ड किए गए बिल',
-  'bill.cash': 'नकद (Cash)',
-  'bill.qrOnline': 'QR (ऑनलाइन)',
-  'bill.confirmPrint': 'पुष्टि करें और प्रिंट करें',
-  'bill.subtotal': 'उप-योग',
-  'bill.tax': 'GST कर',
-  'bill.discount': 'छूट',
-  'bill.grandTotal': 'कुल योग',
-  'bill.emptyCart': 'बिलिंग शुरू करने के लिए उत्पाद चुनें या स्कैन करें',
-  'receipt.taxInvoice': 'कर चालान',
-  'receipt.billNo': 'बिल संख्या',
-  'receipt.date': 'दिनांक',
-  'receipt.item': 'वस्तु',
-  'receipt.qty': 'मात्रा',
-  'receipt.rate': 'दर',
-  'receipt.amount': 'राशि',
-  'receipt.subtotal': 'उप-योग',
-  'receipt.gst': 'GST',
-  'receipt.discount': 'छूट',
-  'receipt.total': 'कुल',
-  'receipt.paymentMode': 'भुगतान',
-  'receipt.thankYou': 'खरीदारी के लिए धन्यवाद!',
-  'inv.title': 'स्टॉक व इन्वेंटरी',
-  'inv.addProduct': 'उत्पाद जोड़ें',
-  'tx.title': 'बिल इतिहास',
-  'ops.title': 'शिफ्ट व खाता बही',
-  'set.title': 'स्टोर सेटिंग्स',
-};
-
 const DICTIONARIES: Record<SupportedLanguage, Dictionary> = {
   en: EN,
   ta: TA,
-  hi: HI,
 };
 
 interface I18nContextValue {
@@ -186,12 +133,12 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [billLanguage, setBillLanguageState] = useState<SupportedLanguage>('en');
 
   useEffect(() => {
-    const savedApp = window.localStorage.getItem(APP_LANG_KEY) as SupportedLanguage | null;
-    const savedBill = window.localStorage.getItem(BILL_LANG_KEY) as SupportedLanguage | null;
-    if (savedApp && (savedApp === 'en' || savedApp === 'ta' || savedApp === 'hi')) {
+    const savedApp = window.localStorage.getItem(APP_LANG_KEY) as string | null;
+    const savedBill = window.localStorage.getItem(BILL_LANG_KEY) as string | null;
+    if (savedApp === 'en' || savedApp === 'ta') {
       setAppLanguageState(savedApp);
     }
-    if (savedBill && (savedBill === 'en' || savedBill === 'ta' || savedBill === 'hi')) {
+    if (savedBill === 'en' || savedBill === 'ta') {
       setBillLanguageState(savedBill);
     }
   }, []);
