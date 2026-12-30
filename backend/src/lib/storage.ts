@@ -17,8 +17,17 @@ const IMAGE_MIME_EXT: Record<string, string> = {
   'image/webp': 'webp',
 };
 
+const ALLOWED_EXT_BY_MIME: Record<string, Set<string>> = {
+  'image/png': new Set(['png']),
+  'image/jpeg': new Set(['jpg', 'jpeg']),
+  'image/webp': new Set(['webp']),
+  'application/json': new Set(['json']),
+};
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_BACKUP_BYTES = 25 * 1024 * 1024; // 25 MB
+const DEFAULT_UPLOAD_TTL_SECONDS = 60;
+const DEFAULT_DOWNLOAD_TTL_SECONDS = 300;
 
 let cachedS3Client: S3Client | null = null;
 
@@ -45,13 +54,40 @@ export function getBucketName(): string {
   return getEnv().S3_BUCKET_NAME;
 }
 
+function assertFilenameExtensionMatchesMime(filename: string | undefined, mimeType: string): void {
+  if (!filename) return;
+  const trimmed = filename.trim();
+  const dotIdx = trimmed.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === trimmed.length - 1) {
+    throw new AppError(400, 'INVALID_FILE_EXTENSION', 'Filename must include a valid file extension');
+  }
+  const ext = trimmed.slice(dotIdx + 1).toLowerCase();
+  const allowed = ALLOWED_EXT_BY_MIME[mimeType];
+  if (!allowed || !allowed.has(ext)) {
+    throw new AppError(
+      400,
+      'INVALID_FILE_EXTENSION',
+      `File extension .${ext} does not match contentType ${mimeType}`,
+    );
+  }
+}
+
 export function validateAndBuildObjectKey(
   storeId: string,
   folder: StorageFolder,
   contentType: string,
   sizeBytes: number,
+  filename?: string,
 ): string {
-  const normalizedType = contentType.trim().toLowerCase();
+  const normalizedType = contentType.trim().toLowerCase().split(';')[0]!.trim();
+
+  if (normalizedType === 'image/svg+xml' || normalizedType.includes('svg')) {
+    throw new AppError(
+      400,
+      'SVG_UPLOAD_BLOCKED',
+      'SVG uploads are blocked for XSS security; upload PNG, JPEG, or WebP instead',
+    );
+  }
 
   if (folder === 'logos' || folder === 'products') {
     const ext = IMAGE_MIME_EXT[normalizedType];
@@ -62,6 +98,7 @@ export function validateAndBuildObjectKey(
         'Only image/png, image/jpeg, and image/webp are allowed for logos and product images',
       );
     }
+    assertFilenameExtensionMatchesMime(filename, normalizedType);
     if (sizeBytes <= 0 || sizeBytes > MAX_IMAGE_BYTES) {
       throw new AppError(400, 'FILE_TOO_LARGE', 'Image size must be between 1 byte and 5 MB');
     }
@@ -71,6 +108,7 @@ export function validateAndBuildObjectKey(
   if (normalizedType !== 'application/json') {
     throw new AppError(400, 'INVALID_MIME_TYPE', 'Backups must have contentType application/json');
   }
+  assertFilenameExtensionMatchesMime(filename, normalizedType);
   if (sizeBytes <= 0 || sizeBytes > MAX_BACKUP_BYTES) {
     throw new AppError(400, 'FILE_TOO_LARGE', 'Backup size must be between 1 byte and 25 MB');
   }
@@ -96,20 +134,26 @@ export async function createPresignedUploadUrl(params: {
   folder: StorageFolder;
   contentType: string;
   sizeBytes: number;
+  filename?: string;
   expiresInSeconds?: number;
 }) {
-  const expiresInSeconds = params.expiresInSeconds ?? 300;
+  const expiresInSeconds = Math.min(
+    params.expiresInSeconds ?? DEFAULT_UPLOAD_TTL_SECONDS,
+    DEFAULT_UPLOAD_TTL_SECONDS,
+  );
   const key = validateAndBuildObjectKey(
     params.storeId,
     params.folder,
     params.contentType,
     params.sizeBytes,
+    params.filename,
   );
   const s3 = getS3Client();
+  const normalizedMime = params.contentType.trim().toLowerCase().split(';')[0]!.trim();
   const command = new PutObjectCommand({
     Bucket: getBucketName(),
     Key: key,
-    ContentType: params.contentType.trim().toLowerCase(),
+    ContentType: normalizedMime,
   });
   const uploadUrl = await getSignedUrl(s3, command, { expiresIn: expiresInSeconds });
   return { key, uploadUrl, expiresInSeconds };
@@ -120,12 +164,16 @@ export async function createPresignedDownloadUrl(params: {
   key: string;
   expiresInSeconds?: number;
 }) {
-  const expiresInSeconds = params.expiresInSeconds ?? 900;
+  const expiresInSeconds = Math.min(
+    params.expiresInSeconds ?? DEFAULT_DOWNLOAD_TTL_SECONDS,
+    DEFAULT_DOWNLOAD_TTL_SECONDS,
+  );
   const cleanKey = assertStoreOwnedKey(params.storeId, params.key);
   const s3 = getS3Client();
   const command = new GetObjectCommand({
     Bucket: getBucketName(),
     Key: cleanKey,
+    ResponseContentDisposition: cleanKey.endsWith('.json') ? 'attachment' : 'inline',
   });
   const downloadUrl = await getSignedUrl(s3, command, { expiresIn: expiresInSeconds });
   return { key: cleanKey, downloadUrl, expiresInSeconds };

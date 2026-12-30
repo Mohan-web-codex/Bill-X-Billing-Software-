@@ -319,6 +319,7 @@ export const storageApi = {
     folder: 'logos' | 'products' | 'backups';
     contentType: string;
     sizeBytes: number;
+    filename?: string;
   }) =>
     apiFetch<{ key: string; uploadUrl: string; expiresInSeconds: number }>(
       '/api/storage/presign-upload',

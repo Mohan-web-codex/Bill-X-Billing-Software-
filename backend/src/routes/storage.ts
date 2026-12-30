@@ -8,6 +8,7 @@ const presignUploadSchema = z.object({
   folder: z.enum(['logos', 'products', 'backups']),
   contentType: z.string().trim().min(3).max(100),
   sizeBytes: z.number().int().positive(),
+  filename: z.string().trim().min(1).max(200).optional(),
 });
 
 const presignDownloadQuerySchema = z.object({
@@ -31,6 +32,7 @@ storageRouter.post(
         folder: body.folder,
         contentType: body.contentType,
         sizeBytes: body.sizeBytes,
+        filename: body.filename,
       });
       res.status(200).json(result);
     } catch (err) {

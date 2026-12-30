@@ -176,12 +176,17 @@ export default function SettingsPage() {
 
   async function uploadLogoFile(file: File) {
     if (isStandalone) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast.error('Only PNG, JPEG, or WebP logos are allowed (SVG blocked for security)');
+      return;
+    }
     setSaving(true);
     try {
       const presign = await storageApi.presignUpload({
         folder: 'logos',
         contentType: file.type,
         sizeBytes: file.size,
+        filename: file.name,
       });
       const putRes = await fetch(presign.uploadUrl, {
         method: 'PUT',
