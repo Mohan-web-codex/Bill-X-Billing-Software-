@@ -1,3 +1,5 @@
+export { sanitizeCsvCell } from '@billix/shared';
+
 /**
  * Input sanitization utilities to strip control characters, zero-width chars,
  * and angle-bracket HTML/script injections before persistence or logging.
@@ -23,13 +25,11 @@ export function sanitizeOptionalText(value: string | null | undefined, maxLength
   return cleaned.length > 0 ? cleaned : null;
 }
 
-export function sanitizeCsvCell(value: string | number | null | undefined): string {
-  const raw = value === null || value === undefined ? '' : String(value);
-  const safe = raw.replace(CONTROL_CHARS_REGEX, '');
-  // Neutralize spreadsheet formula injection (=, +, -, @)
-  const neutralized = /^[=+\-@\t\r]/.test(safe) ? `'${safe}` : safe;
-  if (/[",\n\r]/.test(neutralized)) {
-    return `"${neutralized.replace(/"/g, '""')}"`;
-  }
-  return neutralized;
+/**
+ * Strips leading spreadsheet formula markers or leading single-quote escape prefixes on CSV import.
+ */
+export function sanitizeCsvImportText(value: string, maxLength?: number): string {
+  const deQuoted = /^'[=+\-@\t\r]/.test(value.trim()) ? value.trim().slice(1) : value;
+  const stripped = deQuoted.trim().replace(/^[=@]+/, '');
+  return sanitizeText(stripped, maxLength);
 }

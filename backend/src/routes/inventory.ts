@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore, verifyManagerPin } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { validateRequest } from '../middleware/validate';
-import { sanitizeCsvCell, sanitizeOptionalText, sanitizeText } from '../utils/sanitize';
+import { sanitizeCsvCell, sanitizeCsvImportText, sanitizeOptionalText, sanitizeText } from '../utils/sanitize';
 import { computeEffectiveLowStockThreshold, getStoreStockMap } from './products';
 
 export const inventoryRouter = Router();
@@ -19,6 +19,7 @@ const ledgerCreateBodySchema = stockLedgerEntrySchema.extend({
 const csvImportBodySchema = z.object({
   csvText: z.string().min(10).max(2_000_000),
 });
+const MAX_CSV_IMPORT_ROWS = 2000;
 
 const productIdParamSchema = z.object({
   productId: uuidSchema,
@@ -325,6 +326,13 @@ inventoryRouter.post(
       if (lines.length < 2) {
         throw new AppError(400, 'INVALID_CSV', 'CSV must include header row and at least one product');
       }
+      if (lines.length - 1 > MAX_CSV_IMPORT_ROWS) {
+        throw new AppError(
+          400,
+          'CSV_ROW_LIMIT_EXCEEDED',
+          `CSV import supports at most ${MAX_CSV_IMPORT_ROWS} product rows per upload`,
+        );
+      }
 
       const headers = parseCsvLine(lines[0]!).map((h) => h.toLowerCase());
       const col = (name: string) => headers.indexOf(name.toLowerCase());
@@ -344,9 +352,9 @@ inventoryRouter.post(
             return idx >= 0 ? (cells[idx] ?? '').trim() : '';
           };
 
-          const sku = sanitizeText(get('sku'), 64).toUpperCase();
-          const name = sanitizeText(get('name'), 150);
-          const catName = sanitizeText(get('category') || 'General', 80);
+          const sku = sanitizeCsvImportText(get('sku'), 64).toUpperCase();
+          const name = sanitizeCsvImportText(get('name'), 150);
+          const catName = sanitizeCsvImportText(get('category') || 'General', 80);
           if (!sku || !name) continue;
 
           const category = await tx.category.upsert({

@@ -18,7 +18,14 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
-import { formatINR, GST_SLABS_BPS, productCreateSchema, toPaise, type UnitType } from '@billix/shared';
+import {
+  formatINR,
+  GST_SLABS_BPS,
+  productCreateSchema,
+  sanitizeCsvCell,
+  toPaise,
+  type UnitType,
+} from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -485,8 +492,8 @@ function InventoryContent() {
       [
         p.sku,
         p.barcode ?? '',
-        `"${p.name.replace(/"/g, '""')}"`,
-        `"${p.categoryName.replace(/"/g, '""')}"`,
+        p.name,
+        p.categoryName,
         p.unitType,
         p.costPricePaise,
         p.sellingPricePaise,
@@ -494,7 +501,9 @@ function InventoryContent() {
         p.taxRateBps,
         p.hsnCode,
         p.currentStockQty,
-      ].join(','),
+      ]
+        .map(sanitizeCsvCell)
+        .join(','),
     );
     const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

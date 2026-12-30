@@ -54,35 +54,39 @@ export const storeBackupPayloadSchema = z.object({
     taxMode: z.enum(['INCLUSIVE', 'EXCLUSIVE']),
   }),
   settings: storeSettingsUpdateSchema.optional(),
-  categories: z.array(
-    z.object({
-      id: uuidSchema.optional(),
-      name: z.string().trim().min(1).max(80),
-      lowStockThreshold: z.number().int().min(0).nullable().optional(),
-    }),
-  ),
-  products: z.array(
-    z.object({
-      id: uuidSchema.optional(),
-      categoryName: z.string().trim().min(1).max(80),
-      sku: z.string().trim().min(1).max(64),
-      barcode: z.string().nullable().optional(),
-      name: z.string().trim().min(1).max(150),
-      unitType: unitTypeSchema,
-      allowDecimalQty: z.boolean(),
-      boxToUnitFactor: z.number().positive().nullable().optional(),
-      costPricePaise: nonNegativePaiseSchema,
-      sellingPricePaise: nonNegativePaiseSchema,
-      mrpPaise: nonNegativePaiseSchema,
-      taxRateBps: z.number().int().min(0).max(10000),
-      hsnCode: z.string().trim().min(4).max(8),
-      batchNo: z.string().nullable().optional(),
-      expiryDate: z.string().nullable().optional(),
-      lowStockThresholdOverride: z.number().int().min(0).nullable().optional(),
-      isActive: z.boolean().default(true),
-      currentStockQty: z.number().optional(),
-    }),
-  ),
+  categories: z
+    .array(
+      z.object({
+        id: uuidSchema.optional(),
+        name: z.string().trim().min(1).max(80),
+        lowStockThreshold: z.number().int().min(0).nullable().optional(),
+      }),
+    )
+    .max(250, 'Backup cannot exceed 250 categories'),
+  products: z
+    .array(
+      z.object({
+        id: uuidSchema.optional(),
+        categoryName: z.string().trim().min(1).max(80),
+        sku: z.string().trim().min(1).max(64),
+        barcode: z.string().nullable().optional(),
+        name: z.string().trim().min(1).max(150),
+        unitType: unitTypeSchema,
+        allowDecimalQty: z.boolean(),
+        boxToUnitFactor: z.number().positive().nullable().optional(),
+        costPricePaise: nonNegativePaiseSchema,
+        sellingPricePaise: nonNegativePaiseSchema,
+        mrpPaise: nonNegativePaiseSchema,
+        taxRateBps: z.number().int().min(0).max(10000),
+        hsnCode: z.string().trim().min(4).max(8),
+        batchNo: z.string().nullable().optional(),
+        expiryDate: z.string().nullable().optional(),
+        lowStockThresholdOverride: z.number().int().min(0).nullable().optional(),
+        isActive: z.boolean().default(true),
+        currentStockQty: z.number().min(0).max(1_000_000).optional(),
+      }),
+    )
+    .max(5000, 'Backup cannot exceed 5,000 products'),
   customers: z
     .array(
       z.object({
@@ -91,5 +95,6 @@ export const storeBackupPayloadSchema = z.object({
         creditBalancePaise: z.number().int().default(0),
       }),
     )
+    .max(5000, 'Backup cannot exceed 5,000 customers')
     .default([]),
 });
