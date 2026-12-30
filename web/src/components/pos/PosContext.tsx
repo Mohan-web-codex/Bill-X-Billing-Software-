@@ -5,6 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import type { PrinterDeviceDTO, ReceiptTemplateDTO, UserProfileDTO } from '@billix/shared';
 import { toast } from 'sonner';
 import {
+  ApiError,
   authApi,
   printersApi,
   storeApi,
@@ -50,11 +51,14 @@ interface PosContextValue {
   isStandalone: boolean;
   isOnline: boolean;
   realtimeMode: 'realtime' | 'fallback' | 'offline';
+  backendWaking: boolean;
+  networkRecoveryMessage: string | null;
   pendingSyncCount: number;
   failedSyncCount: number;
   lastSyncError: string | null;
   syncing: boolean;
   syncTick: number;
+  retryConnection: () => Promise<void>;
   triggerSync: (forceRetry?: boolean) => Promise<void>;
   refreshSession: () => Promise<void>;
   refreshPendingCount: () => Promise<void>;
@@ -84,6 +88,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [realtimeMode, setRealtimeMode] = useState<'realtime' | 'fallback' | 'offline'>('fallback');
+  const [backendWaking, setBackendWaking] = useState(false);
+  const [networkRecoveryMessage, setNetworkRecoveryMessage] = useState<string | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [failedSyncCount, setFailedSyncCount] = useState(0);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
@@ -214,6 +220,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
 
       const me = await authApi.me();
+      setNetworkRecoveryMessage(null);
+      setBackendWaking(false);
       setCachedUser(me.user);
       setUser(me.user);
 
@@ -243,11 +251,17 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       await syncPullStore(me.store.id).catch(() => undefined);
       await refreshPrintConfig(me.store.id, false);
       await refreshPendingCount(me.store.id);
-    } catch {
+    } catch (err) {
       const cached = getCachedUser();
-      if (cached?.storeId && typeof navigator !== 'undefined' && !navigator.onLine) {
+      const isAuthFailure = err instanceof ApiError && err.status === 401;
+      if (!isAuthFailure && cached?.storeId) {
         setUser(cached);
         setRealtimeMode('offline');
+        setNetworkRecoveryMessage(
+          typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'Offline mode active — bills are queued safely in IndexedDB.'
+            : 'Cloud server is waking up or temporarily unreachable. Local billing remains ready.',
+        );
         try {
           const snap = await loadOfflineStoreSnapshot<{ store?: StoreDTO; settings?: StoreSettingsDTO }>(
             cached.storeId,
@@ -256,14 +270,16 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           if (snap?.settings) setSettings(snap.settings);
           const cachedStore = snap?.store ? null : await storeApi.get().catch(() => null);
           if (cachedStore?.store) setStore(cachedStore.store);
+          await refreshPrintConfig(cached.storeId, false);
           await refreshPendingCount(cached.storeId);
         } catch {
-          // keep offline
+          // keep cached offline session
         }
       } else {
         router.replace('/login');
       }
     } finally {
+      setBackendWaking(false);
       initialLoadDoneRef.current = true;
       setLoading(false);
     }
@@ -390,11 +406,17 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         isStandalone,
         isOnline,
         realtimeMode,
+        backendWaking,
+        networkRecoveryMessage,
         pendingSyncCount,
         failedSyncCount,
         lastSyncError,
         syncing,
         syncTick,
+        retryConnection: async () => {
+          setBackendWaking(true);
+          await loadSession(true);
+        },
         triggerSync,
         refreshSession: () => loadSession(true),
         refreshPendingCount: () => refreshPendingCount(store?.id),

@@ -23,6 +23,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { BackendWakeBanner } from '@/components/ui/BackendWakeBanner';
 import { CommandPalette } from '@/components/pos/CommandPalette';
 import { InstallPwaBanner } from '@/components/pos/InstallPwaBanner';
 import { PosProvider, usePos } from '@/components/pos/PosContext';
@@ -48,6 +49,9 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
     terminalCode,
     isStandalone,
     isOnline,
+    backendWaking,
+    networkRecoveryMessage,
+    retryConnection,
     pendingSyncCount,
     failedSyncCount,
     lastSyncError,
@@ -308,6 +312,12 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
           ) : (
             children && (
               <>
+                <BackendWakeBanner
+                  visible={Boolean(networkRecoveryMessage)}
+                  waking={backendWaking}
+                  message={networkRecoveryMessage}
+                  onRetry={() => void retryConnection()}
+                />
                 <InstallPwaBanner />
                 {failedSyncCount > 0 && (
                   <div
