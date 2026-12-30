@@ -51,7 +51,7 @@ import { usePos } from '@/components/pos/PosContext';
 import {
   buildWhatsAppShareUrl,
   downloadInvoicePdf,
-  printThermalReceipt,
+  printFormattedReceipt,
   type PrintableInvoiceData,
 } from '@/components/pos/ThermalReceipt';
 import { ApiError, billingApi, opsApi } from '@/lib/api';
@@ -65,6 +65,7 @@ import {
   type LocalProduct,
 } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
+import { executeRealTimePrint } from '@/lib/printer-engine';
 
 interface CartItemState {
   product: LocalProduct;
@@ -73,9 +74,22 @@ interface CartItemState {
 }
 
 export default function BillingPage() {
-  const { store, settings, terminalId, terminalCode, isStandalone, syncTick, refreshPendingCount } =
-    usePos();
-  const { t, tBill } = useI18n();
+  const {
+    store,
+    settings,
+    printers,
+    activePrinter,
+    setActivePrinterId,
+    templates,
+    activeTemplate,
+    setActiveTemplateId,
+    terminalId,
+    terminalCode,
+    isStandalone,
+    syncTick,
+    refreshPendingCount,
+  } = usePos();
+  const { t } = useI18n();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const barcodeBufferRef = useRef<{ chars: string; lastTime: number }>({ chars: '', lastTime: 0 });
@@ -428,15 +442,16 @@ export default function BillingPage() {
 
         if (paymentMode === 'CASH') {
           toast.success(`Cash Bill ${finalizedInvoice.invoiceNumber} finalized`);
-          printThermalReceipt({
-            invoice: finalizedInvoice,
+          void executeRealTimePrint({
+            printer: activePrinter,
+            template: activeTemplate,
             store,
-            paperWidth: settings?.billPaperWidth ?? '80mm',
-            headerText: settings?.billHeaderText ?? '',
-            footerText: settings?.billFooterText ?? '',
-            showGstin: settings?.showGstin ?? true,
-            showSku: settings?.showSku ?? false,
-            tBill,
+            settings,
+            invoice: finalizedInvoice,
+            isStandalone,
+            onSystemPrintFallback: (receipt) => printFormattedReceipt(receipt),
+          }).then((outcome) => {
+            toast.info(outcome.message);
           });
         } else {
           setQrModalState({
@@ -452,6 +467,8 @@ export default function BillingPage() {
       }
     },
     [
+      activePrinter,
+      activeTemplate,
       cart,
       cartTotals,
       isStandalone,
@@ -460,7 +477,6 @@ export default function BillingPage() {
       selectedCustomerId,
       settings,
       store,
-      tBill,
       terminalCode,
       terminalId,
     ],
@@ -604,12 +620,42 @@ export default function BillingPage() {
           </Sheet>
         </div>
 
-        {/* Keyboard Shortcut Strip */}
+        {/* Active Printer + Template & Keyboard Shortcut Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white/80 px-3.5 py-2 text-[11px] text-slate-500">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-            <Keyboard className="h-3.5 w-3.5 text-[#344ABF]" />
-            USB Barcode Scanner &amp; Hotkeys Ready
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+              <Keyboard className="h-3.5 w-3.5 text-[#344ABF]" />
+              POS Ready
+            </span>
+            {printers.length > 0 && (
+              <select
+                aria-label="Active Counter Printer"
+                value={activePrinter?.id ?? ''}
+                onChange={(e) => setActivePrinterId(e.target.value || null)}
+                className="h-7 rounded-lg border border-slate-200 bg-[#F5F6FA] px-2 text-[11px] font-semibold text-slate-700"
+              >
+                {printers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.connectionType} • {p.paperWidth})
+                  </option>
+                ))}
+              </select>
+            )}
+            {templates.length > 0 && (
+              <select
+                aria-label="Active Receipt Template"
+                value={activeTemplate?.id ?? ''}
+                onChange={(e) => setActiveTemplateId(e.target.value || null)}
+                className="h-7 rounded-lg border border-slate-200 bg-[#F5F6FA] px-2 text-[11px] font-semibold text-slate-700"
+              >
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name} ({tpl.language.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {[
               { k: 'F2', label: 'Search' },
@@ -1035,15 +1081,16 @@ export default function BillingPage() {
               type="button"
               onClick={() => {
                 if (qrModalState.invoice && store) {
-                  printThermalReceipt({
-                    invoice: qrModalState.invoice,
+                  void executeRealTimePrint({
+                    printer: activePrinter,
+                    template: activeTemplate,
                     store,
-                    paperWidth: settings?.billPaperWidth ?? '80mm',
-                    headerText: settings?.billHeaderText ?? '',
-                    footerText: settings?.billFooterText ?? '',
-                    showGstin: settings?.showGstin ?? true,
-                    showSku: settings?.showSku ?? false,
-                    tBill,
+                    settings,
+                    invoice: qrModalState.invoice,
+                    isStandalone,
+                    onSystemPrintFallback: (receipt) => printFormattedReceipt(receipt),
+                  }).then((outcome) => {
+                    toast.info(outcome.message);
                   });
                 }
                 setQrModalState({ open: false, upiUri: '', invoice: null });

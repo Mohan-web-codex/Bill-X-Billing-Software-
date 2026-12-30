@@ -35,13 +35,14 @@ import { usePos } from '@/components/pos/PosContext';
 import {
   buildWhatsAppShareUrl,
   downloadInvoicePdf,
-  printThermalReceipt,
+  printFormattedReceipt,
   ThermalReceiptPreview,
   type PrintableInvoiceData,
 } from '@/components/pos/ThermalReceipt';
 import { ApiError, billingApi } from '@/lib/api';
 import { posDb } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
+import { executeRealTimePrint } from '@/lib/printer-engine';
 
 interface TxInvoiceRow extends PrintableInvoiceData {
   id: string;
@@ -66,7 +67,7 @@ interface TxInvoiceRow extends PrintableInvoiceData {
 }
 
 export default function TransactionsPage() {
-  const { store, settings, isStandalone, syncTick } = usePos();
+  const { store, settings, activePrinter, activeTemplate, isStandalone, syncTick } = usePos();
   const { t, tBill } = useI18n();
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PARTIAL_RETURN' | 'VOIDED'>(
@@ -476,13 +477,20 @@ export default function TransactionsPage() {
                 invoice={selected}
                 store={store}
                 settings={{
-                  billPaperWidth: settings?.billPaperWidth ?? '80mm',
-                  billHeaderText: settings?.billHeaderText ?? '',
-                  billFooterText: settings?.billFooterText ?? '',
-                  showLogo: settings?.showLogo ?? true,
-                  showGstin: settings?.showGstin ?? true,
+                  billPaperWidth:
+                    activeTemplate?.paperWidth ?? settings?.billPaperWidth ?? '80mm',
+                  billHeaderText:
+                    activeTemplate?.headerTitle ?? settings?.billHeaderText ?? '',
+                  billFooterText:
+                    activeTemplate?.footerText ?? settings?.billFooterText ?? '',
+                  showLogo: activeTemplate?.showLogo ?? settings?.showLogo ?? true,
+                  showGstin: activeTemplate?.showGstin ?? settings?.showGstin ?? true,
                   showSku: settings?.showSku ?? false,
                 }}
+                language={activeTemplate?.language ?? settings?.billLanguage}
+                subHeader={activeTemplate?.subHeader}
+                showHsn={activeTemplate?.showHsn ?? false}
+                showTaxBreakup={activeTemplate?.showTaxBreakup ?? true}
                 tBill={tBill}
               />
 
@@ -490,16 +498,15 @@ export default function TransactionsPage() {
                 <Button
                   type="button"
                   onClick={() =>
-                    printThermalReceipt({
-                      invoice: selected,
+                    void executeRealTimePrint({
+                      printer: activePrinter,
+                      template: activeTemplate,
                       store,
-                      paperWidth: settings?.billPaperWidth ?? '80mm',
-                      headerText: settings?.billHeaderText ?? '',
-                      footerText: settings?.billFooterText ?? '',
-                      showGstin: settings?.showGstin ?? true,
-                      showSku: settings?.showSku ?? false,
-                      tBill,
-                    })
+                      settings,
+                      invoice: selected,
+                      isStandalone,
+                      onSystemPrintFallback: (receipt) => printFormattedReceipt(receipt),
+                    }).then((outcome) => toast.info(outcome.message))
                   }
                   className="rounded-xl bg-[#222026] text-xs"
                 >
