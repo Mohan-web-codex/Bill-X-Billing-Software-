@@ -3,23 +3,27 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
+  Bluetooth,
+  Cable,
   CheckCircle2,
-  DatabaseZap,
   FileDown,
+  Printer,
   QrCode,
   RefreshCw,
+  Usb,
+  Wifi,
   WifiOff,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
-type PreviewTab = 'billing' | 'offline' | 'ledger' | 'analytics';
+type PreviewTab = 'billing' | 'printers' | 'offline' | 'analytics';
 
 const TABS: Array<{ id: PreviewTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'billing', label: 'Cash & UPI QR', icon: QrCode },
+  { id: 'printers', label: 'USB / LAN / BT', icon: Printer },
   { id: 'offline', label: 'Offline Sync', icon: WifiOff },
-  { id: 'ledger', label: 'Stock Ledger', icon: DatabaseZap },
   { id: 'analytics', label: 'Monthly PDF', icon: BarChart3 },
 ];
 
@@ -154,31 +158,41 @@ export function LandingShowcase() {
           </div>
         )}
 
-        {tab === 'ledger' && (
+        {tab === 'printers' && (
           <div className="space-y-2.5 animate-billix-rise">
-            {[
-              { reason: 'OPENING', delta: '+40.000', note: 'Opening batch', tone: 'text-emerald-700 bg-emerald-50' },
-              { reason: 'SALE', delta: '-2.000', note: 'Bill W1-26-0042', tone: 'text-slate-700 bg-slate-100' },
-              { reason: 'VOID_REVERSAL', delta: '+1.000', note: 'Manager PIN 2580', tone: 'text-indigo-700 bg-indigo-50' },
-            ].map((row) => (
-              <div
-                key={row.reason}
-                className="flex items-center justify-between rounded-2xl border border-slate-100 bg-[#F5F6FA] px-4 py-3 text-xs"
-              >
-                <div>
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${row.tone}`}>
-                    {row.reason}
-                  </span>
-                  <p className="mt-1 text-[11px] text-slate-500">{row.note}</p>
-                </div>
-                <span className="font-mono text-sm font-bold tabular-nums text-slate-900">
-                  {row.delta} pcs
-                </span>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { icon: Usb, name: 'USB WebUSB', status: 'Direct Bulk-Out' },
+                { icon: Cable, name: 'Wired LAN', status: 'TCP Port 9100' },
+                { icon: Bluetooth, name: 'Bluetooth GATT', status: '58mm / 80mm' },
+                { icon: Wifi, name: 'Wi-Fi Thermal', status: 'Auto System Fallback' },
+              ].map((dev) => {
+                const Icon = dev.icon;
+                return (
+                  <div
+                    key={dev.name}
+                    className="flex items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-[#F5F6FA] p-3 text-xs"
+                  >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#DBD3F5]/65 text-[#344ABF]">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-slate-900">{dev.name}</p>
+                      <p className="truncate text-[10px] text-slate-500">{dev.status}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between rounded-2xl bg-[#222026] px-4 py-3 text-xs text-white">
+              <div>
+                <p className="font-bold">Custom EN / தமிழ் Templates</p>
+                <p className="text-[11px] text-slate-300">
+                  Shared ESC/POS encoder for Web &amp; Phase 2 Mobile
+                </p>
               </div>
-            ))}
-            <p className="pt-1 text-[11px] text-slate-500">
-              Append-only audit trail locked by PostgreSQL row transactions (`FOR UPDATE`).
-            </p>
+              <Badge className="rounded-full bg-[#877FC1] text-[10px] text-white">58 / 80mm</Badge>
+            </div>
           </div>
         )}
 

@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   DatabaseZap,
+  Printer,
   QrCode,
   ShieldCheck,
   Smartphone,
@@ -29,18 +30,18 @@ const FEATURES = [
     accent: 'bg-emerald-50 text-emerald-700',
   },
   {
+    icon: Printer,
+    title: 'Multi-Transport Thermal Print',
+    description:
+      'Pair USB, Wired LAN (TCP 9100), Bluetooth, or Wi-Fi thermal printers with customizable 58mm & 80mm English and Tamil receipt templates.',
+    accent: 'bg-[#DBD3F5]/65 text-[#344ABF]',
+  },
+  {
     icon: DatabaseZap,
     title: 'Append-Only Ledger Inventory',
     description:
       'Every opening balance, purchase, sale, return, and void writes an immutable StockLedger entry with row-locked checkout and two-tier low-stock alerts.',
     accent: 'bg-purple-50 text-[#877FC1]',
-  },
-  {
-    icon: BarChart3,
-    title: 'Month-Wise GST & PDF Reports',
-    description:
-      'Monitor Monthly Sales, Gross Profit & Margin %, Cash vs QR split, Peak Hours, Dead Stock, and export clean A4 PDF reports in one click.',
-    accent: 'bg-slate-100 text-[#222026]',
   },
 ];
 
@@ -114,11 +115,11 @@ export default function LandingPage() {
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs font-medium text-slate-500">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  58mm &amp; 80mm Thermal Print
+                  58mm &amp; 80mm USB / LAN / BT Print
                 </span>
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  English, தமிழ் &amp; हिन्दी Bills
+                  English &amp; தமிழ் Bilingual Bills
                 </span>
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -168,6 +169,9 @@ export default function LandingPage() {
               </p>
             </div>
             <div className="flex items-center gap-3">
+              <div className="hidden items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2 text-xs text-slate-300 md:flex">
+                <BarChart3 className="h-4 w-4 text-[#DBD3F5]" /> Month-Wise PDF Reports
+              </div>
               <div className="hidden items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2 text-xs text-slate-300 md:flex">
                 <Smartphone className="h-4 w-4 text-[#DBD3F5]" /> Phase 2 Mobile Ready
               </div>
