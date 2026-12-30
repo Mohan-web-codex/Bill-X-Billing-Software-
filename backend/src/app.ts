@@ -22,6 +22,7 @@ import { healthRouter } from './routes/health';
 import { heldCartsRouter } from './routes/heldCarts';
 import { inventoryRouter } from './routes/inventory';
 import { invoicesRouter } from './routes/invoices';
+import { printersRouter } from './routes/printers';
 import { productsRouter } from './routes/products';
 import { realtimeRouter } from './routes/realtime';
 import { settingsRouter } from './routes/settings';
@@ -30,6 +31,7 @@ import { staffRouter } from './routes/staff';
 import { storageRouter } from './routes/storage';
 import { storeRouter } from './routes/store';
 import { syncRouter } from './routes/sync';
+import { receiptTemplatesRouter } from './routes/templates';
 
 export function createApp() {
   const app = express();
@@ -105,6 +107,8 @@ export function createApp() {
   app.use('/api/customers', customersRouter);
   app.use('/api/analytics', analyticsRouter);
   app.use('/api/sync', syncRouter);
+  app.use('/api/printers', printersRouter);
+  app.use('/api/receipt-templates', receiptTemplatesRouter);
   app.use('/api/storage', storageRouter);
   app.use('/api/realtime', realtimeRouter);
 

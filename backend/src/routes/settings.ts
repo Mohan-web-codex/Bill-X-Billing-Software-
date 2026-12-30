@@ -2,7 +2,9 @@ import { Router } from 'express';
 import {
   AppLanguage,
   BillPaperWidth,
+  PrinterConnectionType,
   Prisma,
+  ReceiptLanguage,
   StockReason,
   TaxMode,
   UserRole,
@@ -15,6 +17,8 @@ import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { validateRequest } from '../middleware/validate';
 import { sanitizeOptionalText, sanitizeText } from '../utils/sanitize';
+import { formatPrinterDevice } from './printers';
+import { formatReceiptTemplate } from './templates';
 
 export const settingsRouter = Router();
 
@@ -125,22 +129,25 @@ settingsRouter.get(
   async (req, res, next) => {
     try {
       const storeId = req.auth!.userProfile.storeId!;
-      const [store, settings, categories, products, ledgerSums, customers] = await Promise.all([
-        prisma.store.findUniqueOrThrow({ where: { id: storeId } }),
-        prisma.storeSettings.findUnique({ where: { storeId } }),
-        prisma.category.findMany({ where: { storeId }, orderBy: { name: 'asc' } }),
-        prisma.product.findMany({
-          where: { storeId },
-          include: { category: { select: { name: true } } },
-          orderBy: { name: 'asc' },
-        }),
-        prisma.stockLedger.groupBy({
-          by: ['productId'],
-          where: { storeId },
-          _sum: { deltaQty: true },
-        }),
-        prisma.customer.findMany({ where: { storeId }, orderBy: { name: 'asc' } }),
-      ]);
+      const [store, settings, categories, products, ledgerSums, customers, printers, templates] =
+        await Promise.all([
+          prisma.store.findUniqueOrThrow({ where: { id: storeId } }),
+          prisma.storeSettings.findUnique({ where: { storeId } }),
+          prisma.category.findMany({ where: { storeId }, orderBy: { name: 'asc' } }),
+          prisma.product.findMany({
+            where: { storeId },
+            include: { category: { select: { name: true } } },
+            orderBy: { name: 'asc' },
+          }),
+          prisma.stockLedger.groupBy({
+            by: ['productId'],
+            where: { storeId },
+            _sum: { deltaQty: true },
+          }),
+          prisma.customer.findMany({ where: { storeId }, orderBy: { name: 'asc' } }),
+          prisma.printerDevice.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } }),
+          prisma.receiptTemplate.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } }),
+        ]);
 
       const stockMap = new Map<string, number>();
       for (const row of ledgerSums) {
@@ -189,6 +196,37 @@ settingsRouter.get(
           phone: c.phone,
           creditBalancePaise: c.creditBalancePaise,
         })),
+        printers: printers.map((p) => {
+          const dto = formatPrinterDevice(p);
+          return {
+            name: dto.name,
+            connectionType: dto.connectionType,
+            paperWidth: dto.paperWidth,
+            address: dto.address ?? undefined,
+            port: dto.port,
+            autoCut: dto.autoCut,
+            openCashDrawer: dto.openCashDrawer,
+            isDefault: dto.isDefault,
+            isActive: dto.isActive,
+          };
+        }),
+        receiptTemplates: templates.map((tpl) => {
+          const dto = formatReceiptTemplate(tpl);
+          return {
+            name: dto.name,
+            language: dto.language,
+            paperWidth: dto.paperWidth,
+            headerTitle: dto.headerTitle,
+            subHeader: dto.subHeader,
+            showLogo: dto.showLogo,
+            showGstin: dto.showGstin,
+            showHsn: dto.showHsn,
+            showTaxBreakup: dto.showTaxBreakup,
+            showUpiQr: dto.showUpiQr,
+            footerText: dto.footerText,
+            isDefault: dto.isDefault,
+          };
+        }),
       };
 
       void recordSecurityAudit({
@@ -378,10 +416,63 @@ settingsRouter.post(
           customersUpserted += 1;
         }
 
+        let printersRestored = 0;
+        for (const p of payload.printers ?? []) {
+          const existingPrinter = await tx.printerDevice.findFirst({
+            where: { storeId, name: sanitizeText(p.name, 80) },
+          });
+          if (!existingPrinter) {
+            await tx.printerDevice.create({
+              data: {
+                storeId,
+                name: sanitizeText(p.name, 80),
+                connectionType: p.connectionType as PrinterConnectionType,
+                paperWidth: p.paperWidth === '58mm' ? BillPaperWidth.W58MM : BillPaperWidth.W80MM,
+                address: sanitizeOptionalText(p.address ?? null, 160),
+                port: p.port ?? 9100,
+                autoCut: p.autoCut ?? true,
+                openCashDrawer: p.openCashDrawer ?? false,
+                isDefault: p.isDefault ?? false,
+                isActive: p.isActive ?? true,
+              },
+            });
+            printersRestored += 1;
+          }
+        }
+
+        let templatesRestored = 0;
+        for (const tpl of payload.receiptTemplates ?? []) {
+          const existingTpl = await tx.receiptTemplate.findFirst({
+            where: { storeId, name: sanitizeText(tpl.name, 80) },
+          });
+          if (!existingTpl) {
+            await tx.receiptTemplate.create({
+              data: {
+                storeId,
+                name: sanitizeText(tpl.name, 80),
+                language: tpl.language as ReceiptLanguage,
+                paperWidth: tpl.paperWidth === '58mm' ? BillPaperWidth.W58MM : BillPaperWidth.W80MM,
+                headerTitle: sanitizeText(tpl.headerTitle ?? '', 200),
+                subHeader: sanitizeText(tpl.subHeader ?? '', 200),
+                showLogo: tpl.showLogo ?? true,
+                showGstin: tpl.showGstin ?? true,
+                showHsn: tpl.showHsn ?? false,
+                showTaxBreakup: tpl.showTaxBreakup ?? true,
+                showUpiQr: tpl.showUpiQr ?? true,
+                footerText: sanitizeText(tpl.footerText ?? 'Thank you for shopping with us!', 250),
+                isDefault: tpl.isDefault ?? false,
+              },
+            });
+            templatesRestored += 1;
+          }
+        }
+
         return {
           categories: categoryMap.size,
           products: productsUpserted,
           customers: customersUpserted,
+          printers: printersRestored,
+          receiptTemplates: templatesRestored,
         };
       });
 

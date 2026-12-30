@@ -7,8 +7,10 @@ import { AppError } from '../middleware/errorHandler';
 import { validateRequest } from '../middleware/validate';
 import { createInvoiceTransaction } from '../services/invoiceService';
 import { sanitizeText } from '../utils/sanitize';
+import { formatPrinterDevice } from './printers';
 import { computeEffectiveLowStockThreshold, getStoreStockMap } from './products';
 import { formatStoreSettings } from './settings';
+import { formatReceiptTemplate } from './templates';
 
 export const syncRouter = Router();
 
@@ -24,45 +26,65 @@ syncRouter.get(
       const sinceDate = since ? new Date(since) : null;
       const serverTime = new Date().toISOString();
 
-      const [store, settings, categories, products, stockMap, customers, heldCarts, invoices] =
-        await Promise.all([
-          prisma.store.findUniqueOrThrow({ where: { id: storeId } }),
-          prisma.storeSettings.findUnique({ where: { storeId } }),
-          prisma.category.findMany({
-            where: { storeId, ...(sinceDate ? { updatedAt: { gte: sinceDate } } : {}) },
-            orderBy: { name: 'asc' },
-          }),
-          prisma.product.findMany({
-            where: { storeId },
-            include: { category: { select: { name: true, lowStockThreshold: true } } },
-            orderBy: { name: 'asc' },
-          }),
-          getStoreStockMap(storeId),
-          prisma.customer.findMany({
-            where: { storeId, ...(sinceDate ? { updatedAt: { gte: sinceDate } } : {}) },
-            orderBy: { name: 'asc' },
-          }),
-          prisma.heldCart.findMany({
-            where: { storeId },
-            orderBy: { updatedAt: 'desc' },
-          }),
-          prisma.invoice.findMany({
-            where: { storeId, ...(sinceDate ? { createdAt: { gte: sinceDate } } : {}) },
-            include: {
-              items: true,
-              terminal: { select: { id: true, code: true } },
-              customer: { select: { id: true, name: true, phone: true } },
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 200,
-          }),
-        ]);
+      const [
+        store,
+        settings,
+        categories,
+        products,
+        stockMap,
+        customers,
+        heldCarts,
+        invoices,
+        printers,
+        receiptTemplates,
+      ] = await Promise.all([
+        prisma.store.findUniqueOrThrow({ where: { id: storeId } }),
+        prisma.storeSettings.findUnique({ where: { storeId } }),
+        prisma.category.findMany({
+          where: { storeId, ...(sinceDate ? { updatedAt: { gte: sinceDate } } : {}) },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.product.findMany({
+          where: { storeId },
+          include: { category: { select: { name: true, lowStockThreshold: true } } },
+          orderBy: { name: 'asc' },
+        }),
+        getStoreStockMap(storeId),
+        prisma.customer.findMany({
+          where: { storeId, ...(sinceDate ? { updatedAt: { gte: sinceDate } } : {}) },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.heldCart.findMany({
+          where: { storeId },
+          orderBy: { updatedAt: 'desc' },
+        }),
+        prisma.invoice.findMany({
+          where: { storeId, ...(sinceDate ? { createdAt: { gte: sinceDate } } : {}) },
+          include: {
+            items: true,
+            terminal: { select: { id: true, code: true } },
+            customer: { select: { id: true, name: true, phone: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+        }),
+        prisma.printerDevice.findMany({
+          where: { storeId },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        }),
+        prisma.receiptTemplate.findMany({
+          where: { storeId },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        }),
+      ]);
 
       res.status(200).json({
         serverTime,
         incremental: Boolean(sinceDate),
         store,
         settings: settings ? formatStoreSettings(settings) : null,
+        printers: printers.map(formatPrinterDevice),
+        receiptTemplates: receiptTemplates.map(formatReceiptTemplate),
         categories,
         products: products.map((p) => ({
           id: p.id,

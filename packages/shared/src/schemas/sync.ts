@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { decimalQtySchema, nonNegativePaiseSchema, uuidSchema } from './common';
 import { paymentModeSchema } from './invoice';
+import { printerDeviceCreateSchema, receiptTemplateCreateSchema } from './printers';
 import { storeSettingsUpdateSchema } from './settings';
 import { unitTypeSchema } from './product';
 
@@ -97,4 +98,6 @@ export const storeBackupPayloadSchema = z.object({
     )
     .max(5000, 'Backup cannot exceed 5,000 customers')
     .default([]),
+  printers: z.array(printerDeviceCreateSchema).max(50).default([]),
+  receiptTemplates: z.array(receiptTemplateCreateSchema).max(50).default([]),
 });
