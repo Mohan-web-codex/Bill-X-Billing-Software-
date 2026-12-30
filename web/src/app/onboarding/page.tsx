@@ -47,6 +47,7 @@ export default function OnboardingPage() {
   const [upiVpa, setUpiVpa] = useState('');
   const [gstin, setGstin] = useState('');
   const [taxMode, setTaxMode] = useState<TaxMode>('INCLUSIVE');
+  const [previewWidth, setPreviewWidth] = useState<'58mm' | '80mm'>('80mm');
 
   const [touched, setTouched] = useState<Partial<Record<OnboardingField, boolean>>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -73,9 +74,15 @@ export default function OnboardingPage() {
           router.replace('/dashboard');
           return;
         }
-      } catch {
-        if (active) router.replace('/login');
-        return;
+      } catch (err) {
+        if (!active) return;
+        const status = err instanceof ApiError ? err.status : 0;
+        if (status === 401 || !navigator.onLine) {
+          if (status === 401) {
+            router.replace('/login');
+            return;
+          }
+        }
       } finally {
         if (active) setChecking(false);
       }
@@ -375,7 +382,9 @@ export default function OnboardingPage() {
                           GSTIN <span className="font-normal text-slate-400">(Optional)</span>
                         </Label>
                         <span className="font-mono text-[11px] text-slate-400">
-                          {gstin.trim().length}/15
+                          {gstin.trim().length > 0
+                            ? `${gstin.trim().length}/15`
+                            : 'Blank = Non-GST'}
                         </span>
                       </div>
                       <Input
@@ -455,21 +464,40 @@ export default function OnboardingPage() {
               {/* Right Column: Live Receipt Header & UPI QR Preview */}
               <div className="flex flex-col justify-between border-t border-slate-100 bg-[#222026] p-6 text-white sm:p-8 lg:col-span-5 lg:border-l lg:border-t-0">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#DBD3F5]">
                       <Sparkles className="h-3.5 w-3.5" /> Live Bill Preview
                     </span>
-                    <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-200">
-                      80mm Thermal
-                    </span>
+                    <div className="inline-flex rounded-full bg-white/10 p-0.5 font-mono text-[10px]">
+                      {(['58mm', '80mm'] as const).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => setPreviewWidth(w)}
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 font-semibold transition-colors',
+                            previewWidth === w
+                              ? 'bg-white text-[#222026]'
+                              : 'text-slate-300 hover:text-white',
+                          )}
+                        >
+                          {w}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="rounded-2xl bg-white p-5 font-mono text-[11px] text-slate-900 shadow-lg">
+                  <div
+                    className={cn(
+                      'mx-auto w-full rounded-2xl bg-white p-5 font-mono text-[11px] text-slate-900 shadow-lg transition-all',
+                      previewWidth === '58mm' ? 'max-w-[248px]' : 'max-w-full',
+                    )}
+                  >
                     <div className="border-b border-dashed border-slate-300 pb-3 text-center">
                       <p className="truncate text-sm font-bold text-slate-900">
                         {name.trim() || 'Billix Super Mart'}
                       </p>
-                      <p className="mt-0.5 line-clamp-2 text-[10px] text-slate-500">
+                      <p className="mt-0.5 line-clamp-2 break-words text-[10px] text-slate-500">
                         {address.trim() || '42 Anna Salai, Teynampet, Chennai 600018'}
                       </p>
                       <p className="mt-0.5 text-[10px] tabular-nums text-slate-600">
