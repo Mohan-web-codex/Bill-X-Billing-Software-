@@ -8,6 +8,11 @@ import { createCorsMiddleware } from './middleware/cors';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiRateLimiter } from './middleware/rateLimit';
 import { requestIdMiddleware } from './middleware/requestId';
+import {
+  hppQueryGuard,
+  requireJsonContentType,
+  securityHeadersMiddleware,
+} from './middleware/security';
 import { responseTimingMiddleware } from './middleware/timing';
 import { analyticsRouter } from './routes/analytics';
 import { authRouter } from './routes/auth';
@@ -37,8 +42,29 @@ export function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      hsts: {
+        maxAge: 31536000,
+        includeSubDomains: true,
+        preload: true,
+      },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+          scriptSrc: ["'self'"],
+          scriptSrcAttr: ["'none'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
+        },
+      },
     }),
   );
+  app.use(securityHeadersMiddleware);
   app.use(
     compression({
       threshold: 512,
@@ -52,6 +78,8 @@ export function createApp() {
   );
   app.use(createCorsMiddleware());
   app.use(cookieParser());
+  app.use(hppQueryGuard);
+  app.use(requireJsonContentType);
   app.use('/api/settings/backup/import', express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '2mb' }));

@@ -51,5 +51,13 @@ export function getAllowedOrigins(): string[] {
   return getEnv()
     .CLIENT_URL.split(',')
     .map((origin) => origin.trim())
-    .filter(Boolean);
+    .filter((origin) => {
+      if (!origin || origin === '*') return false;
+      try {
+        const parsed = new URL(origin);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    });
 }
