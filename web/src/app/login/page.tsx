@@ -185,7 +185,7 @@ function LoginFormInner() {
     >
       <div className="space-y-5">
         <div className="text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back</h1>
+          <h1 className="text-[26px] font-bold tracking-tight text-[#141418]">Welcome back</h1>
           <p className="mt-1.5 text-sm text-slate-500">
             Enter your email to log in to your store account.
           </p>
@@ -239,11 +239,11 @@ function LoginFormInner() {
           }}
           className="w-full"
         >
-          <TabsList className="grid w-full grid-cols-2 rounded-xl bg-slate-100 p-1">
-            <TabsTrigger value="password" className="rounded-lg text-xs font-medium">
+          <TabsList className="grid w-full grid-cols-2 rounded-xl bg-[#F2F4F8] p-1">
+            <TabsTrigger value="password" className="rounded-lg text-xs font-semibold">
               Email &amp; Password
             </TabsTrigger>
-            <TabsTrigger value="recovery" className="rounded-lg text-xs font-medium">
+            <TabsTrigger value="recovery" className="rounded-lg text-xs font-semibold">
               <KeyRound className="mr-1.5 h-3.5 w-3.5" />
               Recovery Code
             </TabsTrigger>
@@ -358,7 +358,7 @@ function LoginFormInner() {
               <SubmitButton
                 loading={loading}
                 loadingText="Verifying code..."
-                className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
+                className="h-12 w-full rounded-full bg-[#141418] text-sm font-semibold text-white hover:bg-[#222026]"
               >
                 Verify Recovery Code
               </SubmitButton>

@@ -49,7 +49,7 @@ export function AuthShell({
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8">
-        <div className="animate-billix-rise w-full max-w-[440px] rounded-[28px] bg-white p-7 shadow-2xl shadow-black/25 sm:p-10">
+        <div className="animate-billix-rise w-full max-w-[440px] rounded-[28px] border border-white/15 bg-[#FCFCFE] p-7 shadow-[0_24px_60px_rgba(3,20,14,0.34)] sm:p-10">
           {children}
         </div>
       </main>

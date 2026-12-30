@@ -120,7 +120,7 @@ export default function ForgotPasswordPage() {
             <SubmitButton
               loading={loading}
               loadingText="Sending reset link..."
-              className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
+              className="h-12 w-full rounded-full bg-[#141418] text-sm font-semibold text-white hover:bg-[#222026]"
             >
               Send Reset Link
             </SubmitButton>

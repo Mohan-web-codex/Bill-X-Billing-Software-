@@ -221,7 +221,7 @@ export default function SignupPage() {
           <SubmitButton
             loading={loading}
             loadingText="Creating account..."
-            className="h-12 w-full rounded-full bg-[#0B0B0D] text-sm font-semibold text-white hover:bg-slate-800"
+            className="h-12 w-full rounded-full bg-[#141418] text-sm font-semibold text-white hover:bg-[#222026]"
           >
             Create Account
           </SubmitButton>
