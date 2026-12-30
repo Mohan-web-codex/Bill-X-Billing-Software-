@@ -3,7 +3,15 @@
 import React from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { formatINR, type BillPaperWidth, type PaymentMode } from '@billix/shared';
+import {
+  BILL_LABELS,
+  formatBilingualReceipt,
+  formatINR,
+  type BillPaperWidth,
+  type FormattedReceipt,
+  type PaymentMode,
+  type SupportedLanguage,
+} from '@billix/shared';
 import type { StoreDTO, StoreSettingsDTO } from '@/lib/api';
 
 export interface PrintableInvoiceData {
@@ -19,6 +27,7 @@ export interface PrintableInvoiceData {
   items: Array<{
     itemNameSnapshot: string;
     skuSnapshot?: string;
+    hsnCode?: string;
     quantity: number | string;
     unitPricePaiseSnapshot: number;
     taxRateBpsSnapshot?: number;
@@ -30,20 +39,34 @@ export function ThermalReceiptPreview({
   invoice,
   store,
   settings,
+  language,
+  subHeader,
+  showHsn = false,
+  showTaxBreakup = true,
   tBill,
 }: {
   invoice: PrintableInvoiceData;
-  store: Pick<StoreDTO, 'name' | 'address' | 'phone' | 'gstin' | 'logoUrl'>;
+  store: Pick<StoreDTO, 'name' | 'address' | 'phone' | 'gstin' | 'logoUrl'> & { upiVpa?: string };
   settings: Pick<
     StoreSettingsDTO,
     'billPaperWidth' | 'billHeaderText' | 'billFooterText' | 'showLogo' | 'showGstin' | 'showSku'
   >;
+  language?: SupportedLanguage;
+  subHeader?: string;
+  showHsn?: boolean;
+  showTaxBreakup?: boolean;
   tBill: (key: string) => string;
 }) {
   const widthClass =
     settings.billPaperWidth === '58mm'
       ? 'max-w-[235px] thermal-receipt-58'
       : 'max-w-[315px] thermal-receipt-80';
+  const labels = language ? BILL_LABELS[language] : null;
+  const label = (key: keyof typeof BILL_LABELS.en, fallbackKey: string) =>
+    labels ? labels[key] : tBill(fallbackKey);
+
+  const halfTax = Math.round(invoice.taxPaise / 2);
+  const remainderTax = invoice.taxPaise - halfTax;
 
   return (
     <div
@@ -63,6 +86,9 @@ export function ThermalReceiptPreview({
             {settings.billHeaderText}
           </p>
         )}
+        {subHeader && (
+          <p className="text-[10px] font-medium text-slate-500">{subHeader}</p>
+        )}
         <p className="text-[10px] text-slate-600">{store.address}</p>
         <p className="text-[10px] text-slate-600">Ph: {store.phone}</p>
         {settings.showGstin && store.gstin && (
@@ -71,22 +97,28 @@ export function ThermalReceiptPreview({
       </div>
 
       <div className="my-2 space-y-0.5 border-b border-dashed border-slate-300 pb-2 text-[10px]">
-        <p className="text-center font-bold">{tBill('receipt.taxInvoice')}</p>
+        <p className="text-center font-bold">{label('taxInvoice', 'receipt.taxInvoice')}</p>
         <div className="flex justify-between">
-          <span>{tBill('receipt.billNo')}:</span>
+          <span>{label('billNo', 'receipt.billNo')}:</span>
           <span className="font-bold">{invoice.invoiceNumber}</span>
         </div>
         <div className="flex justify-between">
-          <span>{tBill('receipt.date')}:</span>
+          <span>{label('date', 'receipt.date')}:</span>
           <span>{new Date(invoice.createdAt).toLocaleString('en-IN')}</span>
         </div>
         <div className="flex justify-between">
-          <span>{tBill('receipt.paymentMode')}:</span>
-          <span className="font-bold">{invoice.paymentMode}</span>
+          <span>{label('paymentMode', 'receipt.paymentMode')}:</span>
+          <span className="font-bold">
+            {labels
+              ? invoice.paymentMode === 'QR_ONLINE'
+                ? labels.qrOnline
+                : labels.cash
+              : invoice.paymentMode}
+          </span>
         </div>
         {invoice.customerName && (
           <div className="flex justify-between">
-            <span>Customer:</span>
+            <span>{label('customer', 'receipt.customer')}:</span>
             <span>{invoice.customerName}</span>
           </div>
         )}
@@ -94,9 +126,9 @@ export function ThermalReceiptPreview({
 
       <div className="border-b border-dashed border-slate-300 pb-2">
         <div className="grid grid-cols-12 border-b border-slate-200 pb-1 text-[10px] font-bold">
-          <span className="col-span-6">{tBill('receipt.item')}</span>
-          <span className="col-span-2 text-right">{tBill('receipt.qty')}</span>
-          <span className="col-span-4 text-right">{tBill('receipt.amount')}</span>
+          <span className="col-span-6">{label('item', 'receipt.item')}</span>
+          <span className="col-span-2 text-right">{label('qty', 'receipt.qty')}</span>
+          <span className="col-span-4 text-right">{label('amount', 'receipt.amount')}</span>
         </div>
         <div className="mt-1 space-y-1">
           {invoice.items.map((item, idx) => (
@@ -106,8 +138,12 @@ export function ThermalReceiptPreview({
                 <span className="col-span-2 text-right">{item.quantity}</span>
                 <span className="col-span-4 text-right">{formatINR(item.lineTotalPaise)}</span>
               </div>
-              {settings.showSku && item.skuSnapshot && (
-                <p className="text-[9px] text-slate-500">SKU: {item.skuSnapshot}</p>
+              {((settings.showSku && item.skuSnapshot) || (showHsn && item.hsnCode)) && (
+                <p className="text-[9px] text-slate-500">
+                  {settings.showSku && item.skuSnapshot ? `SKU: ${item.skuSnapshot}` : ''}
+                  {settings.showSku && item.skuSnapshot && showHsn && item.hsnCode ? ' • ' : ''}
+                  {showHsn && item.hsnCode ? `HSN: ${item.hsnCode}` : ''}
+                </p>
               )}
             </div>
           ))}
@@ -116,54 +152,61 @@ export function ThermalReceiptPreview({
 
       <div className="mt-2 space-y-0.5 text-[10px]">
         <div className="flex justify-between">
-          <span>{tBill('receipt.subtotal')}</span>
+          <span>{label('subtotal', 'receipt.subtotal')}</span>
           <span>{formatINR(invoice.subtotalPaise)}</span>
         </div>
-        <div className="flex justify-between">
-          <span>{tBill('receipt.gst')}</span>
-          <span>{formatINR(invoice.taxPaise)}</span>
-        </div>
+        {showTaxBreakup && invoice.taxPaise > 0 ? (
+          <>
+            <div className="flex justify-between text-slate-600">
+              <span>{label('cgst', 'receipt.gst')}</span>
+              <span>{formatINR(halfTax)}</span>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>{label('sgst', 'receipt.gst')}</span>
+              <span>{formatINR(remainderTax)}</span>
+            </div>
+          </>
+        ) : (
+          <div className="flex justify-between">
+            <span>{label('gst', 'receipt.gst')}</span>
+            <span>{formatINR(invoice.taxPaise)}</span>
+          </div>
+        )}
         {invoice.discountPaise > 0 && (
           <div className="flex justify-between">
-            <span>{tBill('receipt.discount')}</span>
+            <span>{label('discount', 'receipt.discount')}</span>
             <span>-{formatINR(invoice.discountPaise)}</span>
           </div>
         )}
         <div className="mt-1 flex justify-between border-t border-dashed border-slate-300 pt-1 text-xs font-bold">
-          <span>{tBill('receipt.total')}</span>
+          <span>{label('total', 'receipt.total')}</span>
           <span>{formatINR(invoice.totalPaise)}</span>
         </div>
       </div>
 
       <p className="mt-3 border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-600">
-        {settings.billFooterText || tBill('receipt.thankYou')}
+        {settings.billFooterText || label('thankYou', 'receipt.thankYou')}
       </p>
     </div>
   );
 }
 
-export function printThermalReceipt(params: {
-  invoice: PrintableInvoiceData;
-  store: Pick<StoreDTO, 'name' | 'address' | 'phone' | 'gstin'>;
-  paperWidth: BillPaperWidth;
-  headerText: string;
-  footerText: string;
-  showGstin: boolean;
-  showSku: boolean;
-  tBill: (key: string) => string;
-}) {
+export function printFormattedReceipt(receipt: FormattedReceipt) {
   if (typeof window === 'undefined') return;
-  const { invoice, store, paperWidth, headerText, footerText, showGstin, showSku, tBill } = params;
-  const mmWidth = paperWidth === '58mm' ? '58mm' : '80mm';
-  const fontSize = paperWidth === '58mm' ? '10px' : '11px';
+  const mmWidth = receipt.paperWidth === '58mm' ? '58mm' : '80mm';
+  const fontSize = receipt.paperWidth === '58mm' ? '10px' : '11px';
 
-  const rowsHtml = invoice.items
+  const rowsHtml = receipt.itemRows
     .map(
       (it) => `
       <tr>
-        <td style="padding-right:4px">${escapeHtml(it.itemNameSnapshot)}${showSku && it.skuSnapshot ? `<br/><small style="color:#555">${escapeHtml(it.skuSnapshot)}</small>` : ''}</td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(String(it.quantity))}</td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(formatINR(it.lineTotalPaise))}</td>
+        <td style="padding-right:4px">${escapeHtml(it.name)}${
+          it.hsn || it.sku
+            ? `<br/><small style="color:#555">${[it.hsn ? `HSN:${escapeHtml(it.hsn)}` : '', it.sku ? escapeHtml(it.sku) : ''].filter(Boolean).join(' • ')}</small>`
+            : ''
+        }</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(it.qty)}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(it.amount)}</td>
       </tr>`,
     )
     .join('');
@@ -172,7 +215,7 @@ export function printThermalReceipt(params: {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(invoice.invoiceNumber)}</title>
+  <title>Receipt</title>
   <style>
     @page { size: ${mmWidth} auto; margin: 2mm; }
     @media print {
@@ -181,44 +224,46 @@ export function printThermalReceipt(params: {
     body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: ${mmWidth}; margin: 0 auto; padding: 6px; font-size: ${fontSize}; color: #000; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #333; margin: 6px 0; }
-    table { width: 100%; border-collapse: collapse; font-size: ${paperWidth === '58mm' ? '9.5px' : '10.5px'}; }
+    table { width: 100%; border-collapse: collapse; font-size: ${receipt.paperWidth === '58mm' ? '9.5px' : '10.5px'}; }
     th, td { padding: 2px 0; vertical-align: top; }
     .row { display: flex; justify-content: space-between; margin: 2px 0; }
-    .tot { font-weight: bold; font-size: ${paperWidth === '58mm' ? '12px' : '13px'}; display: flex; justify-content: space-between; }
+    .tot { font-weight: bold; font-size: ${receipt.paperWidth === '58mm' ? '12px' : '13px'}; display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
   <div class="center">
-    <div style="font-size:${paperWidth === '58mm' ? '13px' : '14px'};font-weight:bold">${escapeHtml(store.name)}</div>
-    ${headerText ? `<div>${escapeHtml(headerText)}</div>` : ''}
-    <div style="font-size:9.5px">${escapeHtml(store.address)}</div>
-    <div style="font-size:9.5px">Ph: ${escapeHtml(store.phone)}</div>
-    ${showGstin && store.gstin ? `<div style="font-size:9.5px;font-weight:bold">GSTIN: ${escapeHtml(store.gstin)}</div>` : ''}
+    ${receipt.headerLines
+      .map((line, i) =>
+        i === 0
+          ? `<div style="font-size:${receipt.paperWidth === '58mm' ? '13px' : '14px'};font-weight:bold">${escapeHtml(line)}</div>`
+          : `<div style="font-size:9.5px">${escapeHtml(line)}</div>`,
+      )
+      .join('')}
   </div>
   <div class="line"></div>
-  <div class="center" style="font-weight:bold">${escapeHtml(tBill('receipt.taxInvoice'))}</div>
-  <div class="row"><span>${escapeHtml(tBill('receipt.billNo'))}:</span><b>${escapeHtml(invoice.invoiceNumber)}</b></div>
-  <div class="row"><span>${escapeHtml(tBill('receipt.date'))}:</span><span>${escapeHtml(new Date(invoice.createdAt).toLocaleString('en-IN'))}</span></div>
-  <div class="row"><span>${escapeHtml(tBill('receipt.paymentMode'))}:</span><b>${escapeHtml(invoice.paymentMode)}</b></div>
+  <div class="center" style="font-weight:bold">${escapeHtml(receipt.labels.taxInvoice)}</div>
+  ${receipt.metaLines
+    .map((m) => `<div class="row"><span>${escapeHtml(m.left)}:</span><b>${escapeHtml(m.right)}</b></div>`)
+    .join('')}
   <div class="line"></div>
   <table>
     <thead>
       <tr>
-        <th style="text-align:left">${escapeHtml(tBill('receipt.item'))}</th>
-        <th style="text-align:right">${escapeHtml(tBill('receipt.qty'))}</th>
-        <th style="text-align:right">${escapeHtml(tBill('receipt.amount'))}</th>
+        <th style="text-align:left">${escapeHtml(receipt.labels.item)}</th>
+        <th style="text-align:right">${escapeHtml(receipt.labels.qty)}</th>
+        <th style="text-align:right">${escapeHtml(receipt.labels.amount)}</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
   <div class="line"></div>
-  <div class="row"><span>${escapeHtml(tBill('receipt.subtotal'))}</span><span>${escapeHtml(formatINR(invoice.subtotalPaise))}</span></div>
-  <div class="row"><span>${escapeHtml(tBill('receipt.gst'))}</span><span>${escapeHtml(formatINR(invoice.taxPaise))}</span></div>
-  ${invoice.discountPaise > 0 ? `<div class="row"><span>${escapeHtml(tBill('receipt.discount'))}</span><span>-${escapeHtml(formatINR(invoice.discountPaise))}</span></div>` : ''}
+  ${receipt.summaryRows
+    .map((s) => `<div class="row"><span>${escapeHtml(s.left)}</span><span>${escapeHtml(s.right)}</span></div>`)
+    .join('')}
   <div class="line"></div>
-  <div class="tot"><span>${escapeHtml(tBill('receipt.total'))}</span><span>${escapeHtml(formatINR(invoice.totalPaise))}</span></div>
+  <div class="tot"><span>${escapeHtml(receipt.totalRow.left)}</span><span>${escapeHtml(receipt.totalRow.right)}</span></div>
   <div class="line"></div>
-  <div class="center" style="font-size:9.5px">${escapeHtml(footerText || tBill('receipt.thankYou'))}</div>
+  <div class="center" style="font-size:9.5px">${escapeHtml(receipt.footerLine)}</div>
 </body>
 </html>`;
 
@@ -231,6 +276,38 @@ export function printThermalReceipt(params: {
   setTimeout(() => {
     win.print();
   }, 200);
+}
+
+export function printThermalReceipt(params: {
+  invoice: PrintableInvoiceData;
+  store: Pick<StoreDTO, 'name' | 'address' | 'phone' | 'gstin'> & { upiVpa?: string };
+  paperWidth: BillPaperWidth;
+  headerText: string;
+  subHeader?: string;
+  footerText: string;
+  showGstin: boolean;
+  showSku: boolean;
+  showHsn?: boolean;
+  showTaxBreakup?: boolean;
+  language?: SupportedLanguage;
+  tBill: (key: string) => string;
+}) {
+  const formatted = formatBilingualReceipt({
+    store: params.store,
+    template: {
+      language: params.language ?? 'en',
+      paperWidth: params.paperWidth,
+      headerTitle: params.headerText,
+      subHeader: params.subHeader ?? '',
+      showGstin: params.showGstin,
+      showHsn: params.showHsn ?? false,
+      showTaxBreakup: params.showTaxBreakup ?? false,
+      showUpiQr: false,
+      footerText: params.footerText,
+    },
+    invoice: params.invoice,
+  });
+  printFormattedReceipt(formatted);
 }
 
 function escapeHtml(text: string): string {

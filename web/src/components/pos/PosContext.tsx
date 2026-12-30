@@ -2,11 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { UserProfileDTO } from '@billix/shared';
+import type { PrinterDeviceDTO, ReceiptTemplateDTO, UserProfileDTO } from '@billix/shared';
 import { toast } from 'sonner';
 import {
   authApi,
+  printersApi,
   storeApi,
+  templatesApi,
   type StoreDTO,
   type StoreSettingsDTO,
 } from '@/lib/api';
@@ -36,6 +38,13 @@ interface PosContextValue {
   user: UserProfileDTO | null;
   store: StoreDTO | null;
   settings: StoreSettingsDTO | null;
+  printers: PrinterDeviceDTO[];
+  activePrinter: PrinterDeviceDTO | null;
+  setActivePrinterId: (id: string | null) => void;
+  templates: ReceiptTemplateDTO[];
+  activeTemplate: ReceiptTemplateDTO | null;
+  setActiveTemplateId: (id: string | null) => void;
+  refreshPrintConfig: () => Promise<void>;
   terminalId: string;
   terminalCode: string;
   isStandalone: boolean;
@@ -62,6 +71,14 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [store, setStore] = useState<StoreDTO | null>(null);
   const [settings, setSettings] = useState<StoreSettingsDTO | null>(null);
+  const [printers, setPrinters] = useState<PrinterDeviceDTO[]>([]);
+  const [templates, setTemplates] = useState<ReceiptTemplateDTO[]>([]);
+  const [selectedPrinterId, setSelectedPrinterId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem('billix_active_printer_id') : null,
+  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem('billix_active_template_id') : null,
+  );
   const [terminalId, setTerminalId] = useState<string>(STANDALONE_TERMINAL_ID);
   const [terminalCode, setTerminalCode] = useState<string>('W1');
   const [isStandalone, setIsStandalone] = useState(false);
@@ -87,6 +104,51 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     setPendingSyncCount(summary.total);
     setFailedSyncCount(summary.failed);
     setLastSyncError(summary.lastError);
+  }, []);
+
+  const refreshPrintConfig = useCallback(async (targetStoreId?: string, standaloneOverride?: boolean) => {
+    const sId = targetStoreId || storeIdRef.current;
+    if (!sId) return;
+    const standalone = standaloneOverride ?? isOfflineStandaloneMode();
+
+    const [localPrinters, localTemplates] = await Promise.all([
+      posDb.printers.where('storeId').equals(sId).toArray(),
+      posDb.receiptTemplates.where('storeId').equals(sId).toArray(),
+    ]);
+    if (localPrinters.length > 0) setPrinters(localPrinters);
+    if (localTemplates.length > 0) setTemplates(localTemplates);
+
+    if (!standalone && typeof navigator !== 'undefined' && navigator.onLine) {
+      try {
+        const [pRes, tRes] = await Promise.all([printersApi.list(), templatesApi.list()]);
+        setPrinters(pRes.printers);
+        setTemplates(tRes.templates);
+        await posDb.transaction('rw', [posDb.printers, posDb.receiptTemplates], async () => {
+          await posDb.printers.where('storeId').equals(sId).delete();
+          if (pRes.printers.length > 0) await posDb.printers.bulkPut(pRes.printers);
+          await posDb.receiptTemplates.where('storeId').equals(sId).delete();
+          if (tRes.templates.length > 0) await posDb.receiptTemplates.bulkPut(tRes.templates);
+        });
+      } catch {
+        // keep local cache when offline
+      }
+    }
+  }, []);
+
+  const setActivePrinterId = useCallback((id: string | null) => {
+    setSelectedPrinterId(id);
+    if (typeof window !== 'undefined') {
+      if (id) window.localStorage.setItem('billix_active_printer_id', id);
+      else window.localStorage.removeItem('billix_active_printer_id');
+    }
+  }, []);
+
+  const setActiveTemplateId = useCallback((id: string | null) => {
+    setSelectedTemplateId(id);
+    if (typeof window !== 'undefined') {
+      if (id) window.localStorage.setItem('billix_active_template_id', id);
+      else window.localStorage.removeItem('billix_active_template_id');
+    }
   }, []);
 
   const loadSession = useCallback(async (silent = false) => {
@@ -140,6 +202,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         setBillLanguage(resolved.settings.billLanguage);
         setTerminalId(STANDALONE_TERMINAL_ID);
         setTerminalCode('W1');
+        await refreshPrintConfig(STANDALONE_STORE_ID, true);
         await refreshPendingCount(STANDALONE_STORE_ID);
         return;
       }
@@ -178,6 +241,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
 
       await syncPullStore(me.store.id).catch(() => undefined);
+      await refreshPrintConfig(me.store.id, false);
       await refreshPendingCount(me.store.id);
     } catch {
       const cached = getCachedUser();
@@ -203,7 +267,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       initialLoadDoneRef.current = true;
       setLoading(false);
     }
-  }, [refreshPendingCount, router, setAppLanguage, setBillLanguage]);
+  }, [refreshPendingCount, refreshPrintConfig, router, setAppLanguage, setBillLanguage]);
 
   useEffect(() => {
     void loadSession();
@@ -294,6 +358,19 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     router.push('/login');
   }, [isStandalone, router]);
 
+  const activePrinter =
+    printers.find((p) => p.id === selectedPrinterId && p.isActive) ??
+    printers.find((p) => p.isDefault && p.isActive) ??
+    printers.find((p) => p.isActive) ??
+    printers[0] ??
+    null;
+
+  const activeTemplate =
+    templates.find((t) => t.id === selectedTemplateId) ??
+    templates.find((t) => t.isDefault) ??
+    templates[0] ??
+    null;
+
   return (
     <PosContext.Provider
       value={{
@@ -301,6 +378,13 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         user,
         store,
         settings,
+        printers,
+        activePrinter,
+        setActivePrinterId,
+        templates,
+        activeTemplate,
+        setActiveTemplateId,
+        refreshPrintConfig: () => refreshPrintConfig(store?.id),
         terminalId,
         terminalCode,
         isStandalone,
