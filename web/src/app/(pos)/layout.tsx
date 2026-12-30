@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Keyboard,
   LogOut,
   Menu,
   ReceiptText,
@@ -27,6 +28,7 @@ import { BackendWakeBanner } from '@/components/ui/BackendWakeBanner';
 import { CommandPalette } from '@/components/pos/CommandPalette';
 import { InstallPwaBanner } from '@/components/pos/InstallPwaBanner';
 import { PosProvider, usePos } from '@/components/pos/PosContext';
+import { ShortcutsModal } from '@/components/pos/ShortcutsModal';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +65,25 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useEffect(() => {
+    function handleHelpKey(e: KeyboardEvent) {
+      if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+      e.preventDefault();
+      setShortcutsOpen((prev) => !prev);
+    }
+    window.addEventListener('keydown', handleHelpKey);
+    return () => window.removeEventListener('keydown', handleHelpKey);
+  }, []);
 
   const navList = (isCollapsed: boolean, onNavigate?: () => void) => (
     <nav className="flex flex-1 flex-col gap-1.5" aria-label="POS primary navigation">
@@ -236,6 +257,15 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="POS Keyboard Shortcuts (?)"
+              className="hidden h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-[#F5F6FA] text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 sm:inline-flex"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => setPaletteOpen(true)}
               className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-[#F5F6FA] px-3 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800 md:inline-flex"
             >
@@ -388,6 +418,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
       </div>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <ShortcutsModal open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 }

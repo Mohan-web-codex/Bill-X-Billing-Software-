@@ -108,6 +108,7 @@ export default function BillingPage() {
   const [cartDiscountRupees, setCartDiscountRupees] = useState<string>('0');
   const [holdLabel, setHoldLabel] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [lastPrintedInvoice, setLastPrintedInvoice] = useState<PrintableInvoiceData | null>(null);
 
   const [qrModalState, setQrModalState] = useState<{
     open: boolean;
@@ -442,6 +443,7 @@ export default function BillingPage() {
         await loadCatalogAndHeld();
 
         if (paymentMode === 'CASH') {
+          setLastPrintedInvoice(finalizedInvoice);
           toast.success(`Cash Bill ${finalizedInvoice.invoiceNumber} finalized`);
           void executeRealTimePrint({
             printer: activePrinter,
@@ -455,6 +457,7 @@ export default function BillingPage() {
             toast.info(outcome.message);
           });
         } else {
+          setLastPrintedInvoice(finalizedInvoice);
           setQrModalState({
             open: true,
             upiUri,
@@ -483,33 +486,57 @@ export default function BillingPage() {
     ],
   );
 
-  // Global USB Barcode Scanner & Keyboard Shortcuts (F2/F4/F8/F9)
+  // Global USB Barcode Scanner & Keyboard Shortcuts (F2/F4/F8/F9/F10)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isInputFocused = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable),
+      );
+
       if (e.key === 'F2') {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
-      if (e.key === 'F4') {
-        e.preventDefault();
-        void handleHoldBill();
-        return;
-      }
-      if (e.key === 'F8') {
-        e.preventDefault();
-        void finalizeCheckout('CASH');
-        return;
-      }
-      if (e.key === 'F9') {
-        e.preventDefault();
-        void finalizeCheckout('QR_ONLINE');
-        return;
+
+      const isTextAreaOrSelect =
+        target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      if (!isTextAreaOrSelect && !qrModalState.open && !heldSheetOpen) {
+        if (e.key === 'F4') {
+          e.preventDefault();
+          void handleHoldBill();
+          return;
+        }
+        if (e.key === 'F8') {
+          e.preventDefault();
+          void finalizeCheckout('CASH');
+          return;
+        }
+        if (e.key === 'F9') {
+          e.preventDefault();
+          void finalizeCheckout('QR_ONLINE');
+          return;
+        }
+        if (e.key === 'F10' && lastPrintedInvoice && store) {
+          e.preventDefault();
+          void executeRealTimePrint({
+            printer: activePrinter,
+            template: activeTemplate,
+            store,
+            settings,
+            invoice: lastPrintedInvoice,
+            isStandalone,
+            onSystemPrintFallback: (receipt) => printFormattedReceipt(receipt),
+          }).then((outcome) => toast.info(outcome.message));
+          return;
+        }
       }
 
-      const target = e.target as HTMLElement | null;
-      const isInputFocused =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (isInputFocused) return;
 
       const now = Date.now();
@@ -541,7 +568,19 @@ export default function BillingPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addToCart, finalizeCheckout, handleHoldBill, store?.id]);
+  }, [
+    activePrinter,
+    activeTemplate,
+    addToCart,
+    finalizeCheckout,
+    handleHoldBill,
+    heldSheetOpen,
+    isStandalone,
+    lastPrintedInvoice,
+    qrModalState.open,
+    settings,
+    store,
+  ]);
 
   function handleSearchEnter(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter' || !store?.id) return;
