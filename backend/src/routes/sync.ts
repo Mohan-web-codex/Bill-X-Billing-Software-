@@ -171,7 +171,10 @@ syncRouter.post(
       for (const hc of body.heldCarts) {
         const cleanLabel = sanitizeText(hc.label, 80);
         if (hc.id) {
-          const existing = await prisma.heldCart.findFirst({ where: { id: hc.id, storeId } });
+          const existing = await prisma.heldCart.findFirst({ where: { id: hc.id } });
+          if (existing && existing.storeId !== storeId) {
+            continue;
+          }
           if (existing) {
             await prisma.heldCart.update({
               where: { id: existing.id },

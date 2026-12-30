@@ -315,16 +315,29 @@ invoicesRouter.post(
             );
           }
 
+          const requestedReturnQty = new Map<string, number>();
           for (const ret of body.items) {
-            const soldQty = soldQtyByProduct.get(ret.productId) ?? 0;
             const retQty = Number(ret.quantity);
-            if (retQty > soldQty) {
+            if (!Number.isFinite(retQty) || retQty <= 0) {
+              throw new AppError(400, 'INVALID_RETURN_QTY', 'Returned quantity must be positive');
+            }
+            const soldQty = soldQtyByProduct.get(ret.productId);
+            if (soldQty === undefined) {
+              throw new AppError(
+                400,
+                'PRODUCT_NOT_ON_INVOICE',
+                'Returned product does not belong to this invoice',
+              );
+            }
+            const nextCumulative = (requestedReturnQty.get(ret.productId) ?? 0) + retQty;
+            if (nextCumulative > soldQty) {
               throw new AppError(
                 400,
                 'RETURN_EXCEEDS_SOLD_QTY',
                 'Returned quantity exceeds sold quantity on invoice',
               );
             }
+            requestedReturnQty.set(ret.productId, nextCumulative);
             returnLedgerRows.push({
               storeId,
               productId: ret.productId,

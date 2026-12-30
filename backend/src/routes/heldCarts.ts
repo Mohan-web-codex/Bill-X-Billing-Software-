@@ -63,7 +63,10 @@ heldCartsRouter.post(
       const cleanLabel = sanitizeText(body.label, 80);
 
       if (body.id) {
-        const existing = await prisma.heldCart.findFirst({ where: { id: body.id, storeId } });
+        const existing = await prisma.heldCart.findFirst({ where: { id: body.id } });
+        if (existing && existing.storeId !== storeId) {
+          throw new AppError(403, 'FORBIDDEN_STORE_ACCESS', 'Held cart belongs to another store');
+        }
         if (existing) {
           const updated = await prisma.heldCart.update({
             where: { id: existing.id },

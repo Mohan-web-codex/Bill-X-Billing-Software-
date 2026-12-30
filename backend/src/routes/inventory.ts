@@ -56,11 +56,23 @@ inventoryRouter.post(
         approvedById = manager.id;
       }
 
-      const product = await prisma.product.findFirst({
-        where: { id: body.productId, storeId },
-      });
+      const [product, terminal, refInvoice] = await Promise.all([
+        prisma.product.findFirst({ where: { id: body.productId, storeId } }),
+        body.terminalId
+          ? prisma.terminal.findFirst({ where: { id: body.terminalId, storeId } })
+          : Promise.resolve(null),
+        body.refInvoiceId
+          ? prisma.invoice.findFirst({ where: { id: body.refInvoiceId, storeId } })
+          : Promise.resolve(null),
+      ]);
       if (!product) {
         throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found in this store');
+      }
+      if (body.terminalId && !terminal) {
+        throw new AppError(404, 'TERMINAL_NOT_FOUND', 'Terminal not found in this store');
+      }
+      if (body.refInvoiceId && !refInvoice) {
+        throw new AppError(404, 'INVOICE_NOT_FOUND', 'Referenced invoice not found in this store');
       }
 
       const entry = await prisma.$transaction(async (tx) => {
