@@ -13,6 +13,7 @@ import { formatINR, toPaise, voidInvoiceSchema, type PaymentMode } from '@billix
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   Dialog,
   DialogContent,
@@ -344,9 +345,25 @@ export default function TransactionsPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-          No invoices match the selected filters.
-        </div>
+        <EmptyState
+          icon={Search}
+          title="No matching invoices"
+          description="Adjust your date range, status tab, or search term—or finalize a new bill in Billing."
+          actionLabel={search || statusFilter !== 'ALL' || modeFilter !== 'ALL' ? 'Clear Filters' : 'New Bill'}
+          onAction={
+            search || statusFilter !== 'ALL' || modeFilter !== 'ALL'
+              ? () => {
+                  setSearch('');
+                  setStatusFilter('ALL');
+                  setModeFilter('ALL');
+                  setFromDate('');
+                  setToDate('');
+                }
+              : undefined
+          }
+          actionHref={search || statusFilter !== 'ALL' || modeFilter !== 'ALL' ? undefined : '/billing'}
+          className="bg-white"
+        />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {filtered.map((inv) => (

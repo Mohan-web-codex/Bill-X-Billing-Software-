@@ -29,6 +29,7 @@ import {
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   Dialog,
   DialogContent,
@@ -61,6 +62,7 @@ import { ApiError, inventoryApi } from '@/lib/api';
 import { posDb, type LocalCategory, type LocalProduct } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
 import { syncPullStore } from '@/lib/sync';
+import { useUnsavedChangesWarning } from '@/lib/use-unsaved-changes';
 
 function InventoryContent() {
   const searchParams = useSearchParams();
@@ -135,6 +137,7 @@ function InventoryContent() {
   const [formBatch, setFormBatch] = useState('');
   const [formLowStockOverride, setFormLowStockOverride] = useState('');
   const [formOpeningQty, setFormOpeningQty] = useState('0');
+  useUnsavedChangesWarning(productDialog.open && Boolean(formName.trim() || formSku.trim()));
 
   const canManage = user?.role === 'OWNER' || user?.role === 'MANAGER';
 
@@ -633,9 +636,22 @@ function InventoryContent() {
           ))}
         </div>
       ) : filteredProducts.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-          No products match the active filter.
-        </div>
+        <EmptyState
+          icon={PackagePlus}
+          title="No products match the active filter"
+          description="Try clearing your search or low-stock filter, or add your first SKU to start tracking stock."
+          actionLabel={search || categoryFilter !== 'all' || lowStockOnly ? 'Reset Filters' : 'Add First Product'}
+          onAction={() => {
+            if (search || categoryFilter !== 'all' || lowStockOnly) {
+              setSearch('');
+              setCategoryFilter('all');
+              setLowStockOnly(false);
+            } else {
+              openNewProductDialog();
+            }
+          }}
+          className="bg-white"
+        />
       ) : viewMode === 'grid' ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredProducts.map((prod) => {

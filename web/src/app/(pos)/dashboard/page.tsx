@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { usePos } from '@/components/pos/PosContext';
 import { analyticsApi, type AnalyticsOverviewResponse } from '@/lib/api';
@@ -506,9 +507,14 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="h-72 pt-2">
             {trendChartData.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center text-sm text-slate-400">
-                No completed invoices in this period yet. Complete a sale in Billing to view trends.
-              </div>
+              <EmptyState
+                icon={IndianRupee}
+                title="No sales recorded in this period"
+                description="Complete a Cash or UPI QR checkout in Billing to populate daily sales & gross profit charts."
+                actionLabel="Open Billing Counter"
+                actionHref="/billing"
+                className="h-full border-none bg-[#F5F6FA]/60 py-6"
+              />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={trendChartData}>
@@ -758,9 +764,13 @@ export default function DashboardPage() {
         </CardHeader>
         <CardContent>
           {!data || data.recentInvoices.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-400">
-              No recent invoices yet. Create a bill in the POS Billing tab.
-            </p>
+            <EmptyState
+              icon={ReceiptText}
+              title="No bills yet for this date window"
+              description="New Cash and UPI QR receipts will appear here instantaneously once finalized."
+              actionLabel="Start Billing"
+              actionHref="/billing"
+            />
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2">
               {data.recentInvoices.slice(0, 6).map((inv) => (

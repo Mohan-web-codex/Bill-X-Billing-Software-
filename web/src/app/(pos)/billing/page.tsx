@@ -31,6 +31,7 @@ import {
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   Dialog,
   DialogContent,
@@ -704,9 +705,22 @@ export default function BillingPage() {
 
         {/* Product Grid */}
         {products.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-            No matching products found. Add products in Inventory or clear your search filter.
-          </div>
+          <EmptyState
+            icon={ShoppingCart}
+            title="No matching counter items"
+            description="No active products match your search or category filter. Clear filters or add inventory items."
+            actionLabel={searchQuery || selectedCategory !== 'all' ? 'Clear Filters' : 'Manage Inventory'}
+            onAction={
+              searchQuery || selectedCategory !== 'all'
+                ? () => {
+                    setSearchQuery('');
+                    setSelectedCategory('all');
+                  }
+                : undefined
+            }
+            actionHref={searchQuery || selectedCategory !== 'all' ? undefined : '/inventory'}
+            className="bg-white"
+          />
         ) : (
           <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {products.map((prod) => {

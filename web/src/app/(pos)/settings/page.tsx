@@ -65,6 +65,7 @@ import {
 } from '@/lib/api';
 import { posDb, type StandaloneStoreConfig } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
+import { useUnsavedChangesWarning } from '@/lib/use-unsaved-changes';
 import {
   executeRealTimePrint,
   pairBluetoothPrinterDevice,
@@ -161,6 +162,16 @@ export default function SettingsPage() {
   const [staffErrors, setStaffErrors] = useState<Record<string, string>>({});
   const [auditLogs, setAuditLogs] = useState<SecurityAuditLogDTO[]>([]);
   const canManage = user?.role === 'OWNER' || user?.role === 'MANAGER';
+  const hasUnsavedProfile = Boolean(
+    store &&
+      (storeName !== store.name ||
+        storeAddress !== store.address ||
+        storePhone !== store.phone ||
+        storeUpi !== store.upiVpa ||
+        storeGstin !== (store.gstin ?? '') ||
+        taxMode !== store.taxMode),
+  );
+  useUnsavedChangesWarning(hasUnsavedProfile);
 
   // Manageable Printer Device State
   const [printerName, setPrinterName] = useState('');
