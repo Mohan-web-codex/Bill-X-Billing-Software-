@@ -70,6 +70,12 @@ function ResetPasswordForm() {
   return (
     <form noValidate onSubmit={handleSubmit} className="space-y-4">
       {formError && <InlineAlert variant="error" message={formError} />}
+      {!token && (
+        <InlineAlert
+          variant="warning"
+          message="Open the reset link from your email, or paste the reset token below."
+        />
+      )}
 
       <div className="space-y-1.5">
         <Label htmlFor="rp-token" className="text-xs font-medium text-slate-600">

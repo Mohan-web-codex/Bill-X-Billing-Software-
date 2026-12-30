@@ -51,6 +51,7 @@ interface PosContextValue {
   isStandalone: boolean;
   isOnline: boolean;
   realtimeMode: 'realtime' | 'fallback' | 'offline';
+  sessionExpired: boolean;
   backendWaking: boolean;
   networkRecoveryMessage: string | null;
   pendingSyncCount: number;
@@ -88,6 +89,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [realtimeMode, setRealtimeMode] = useState<'realtime' | 'fallback' | 'offline'>('fallback');
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [backendWaking, setBackendWaking] = useState(false);
   const [networkRecoveryMessage, setNetworkRecoveryMessage] = useState<string | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
@@ -220,6 +222,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
 
       const me = await authApi.me();
+      setSessionExpired(false);
       setNetworkRecoveryMessage(null);
       setBackendWaking(false);
       setCachedUser(me.user);
@@ -365,14 +368,35 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isStandalone, settings?.syncEnabled, store?.id]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleExpired = () => {
+      if (!isOfflineStandaloneMode()) {
+        setSessionExpired(true);
+      }
+    };
+    window.addEventListener('billix:session-expired', handleExpired);
+    return () => window.removeEventListener('billix:session-expired', handleExpired);
+  }, []);
+
   const logout = useCallback(async () => {
+    if (
+      typeof window !== 'undefined' &&
+      !isStandalone &&
+      pendingSyncCount > 0 &&
+      !window.confirm(
+        `You have ${pendingSyncCount} offline bill(s) saved locally awaiting cloud sync. Signing out preserves them in this browser—continue?`,
+      )
+    ) {
+      return;
+    }
     closeRealtimeClient();
     if (!isStandalone) {
       await authApi.logout().catch(() => undefined);
     }
     clearAuthSession();
     router.push('/login');
-  }, [isStandalone, router]);
+  }, [isStandalone, pendingSyncCount, router]);
 
   const activePrinter =
     printers.find((p) => p.id === selectedPrinterId && p.isActive) ??
@@ -406,6 +430,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         isStandalone,
         isOnline,
         realtimeMode,
+        sessionExpired,
         backendWaking,
         networkRecoveryMessage,
         pendingSyncCount,

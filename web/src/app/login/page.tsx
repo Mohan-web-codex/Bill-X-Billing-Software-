@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import React, { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Loader2, WifiOff } from 'lucide-react';
 import { emailPasswordLoginSchema, verifyRecoveryCodeSchema } from '@billix/shared';
 import { toast } from 'sonner';
@@ -27,8 +27,9 @@ import {
 } from '@/lib/auth';
 import { seedStandaloneDemoData, STANDALONE_STORE_ID, STANDALONE_TERMINAL_ID } from '@/lib/db';
 
-export default function LoginPage() {
+function LoginFormInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +39,36 @@ export default function LoginPage() {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const reason = searchParams.get('reason');
+    const oauthState = searchParams.get('oauth');
+    const tokenParam = searchParams.get('token');
+    if (reason === 'expired') {
+      setFormError('Your session expired. Sign in again to resume syncing.');
+    }
+    if (tokenParam) {
+      setAuthTokens(tokenParam);
+    }
+    if (oauthState === 'callback' || tokenParam) {
+      setOfflineStandaloneMode(false);
+      void authApi
+        .me()
+        .then((me) => {
+          setCachedUser(me.user);
+          if (me.terminal) setTerminalContext(me.terminal.id, me.terminal.code);
+          toast.success(`Signed in as ${me.user.name}`);
+          if (!me.store || !me.store.onboardingCompleted) {
+            router.replace('/onboarding');
+          } else {
+            router.replace('/dashboard');
+          }
+        })
+        .catch(() => {
+          setFormError('OAuth session could not be verified — please sign in with email.');
+        });
+    }
+  }, [router, searchParams]);
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -113,7 +144,7 @@ export default function LoginPage() {
   async function handleGoogleOAuth() {
     setOauthLoading(true);
     try {
-      const res = await authApi.googleOAuthUrl(`${window.location.origin}/dashboard`);
+      const res = await authApi.googleOAuthUrl(`${window.location.origin}/login?oauth=callback`);
       if (!res.enabled || !res.url) {
         toast.info('Google OAuth is not configured on this environment.');
         return;
@@ -357,5 +388,13 @@ export default function LoginPage() {
         </div>
       </div>
     </AuthShell>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#0D382B]" />}>
+      <LoginFormInner />
+    </Suspense>
   );
 }

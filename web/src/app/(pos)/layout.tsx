@@ -49,6 +49,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
     terminalCode,
     isStandalone,
     isOnline,
+    sessionExpired,
     backendWaking,
     networkRecoveryMessage,
     retryConnection,
@@ -312,6 +313,23 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
           ) : (
             children && (
               <>
+                {sessionExpired && (
+                  <div
+                    role="alert"
+                    className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-950"
+                  >
+                    <p className="font-medium">
+                      Your login session expired. Unsynced offline bills stay safe in IndexedDB—sign
+                      in again to resume cloud sync.
+                    </p>
+                    <Link
+                      href="/login?reason=expired"
+                      className="inline-flex h-8 shrink-0 items-center rounded-xl bg-rose-700 px-3 text-xs font-semibold text-white hover:bg-rose-800"
+                    >
+                      Sign In Again
+                    </Link>
+                  </div>
+                )}
                 <BackendWakeBanner
                   visible={Boolean(networkRecoveryMessage)}
                   waking={backendWaking}

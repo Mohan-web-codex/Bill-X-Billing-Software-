@@ -170,7 +170,13 @@ export async function apiFetch<T>(
         return (await retryRes.json()) as T;
       }
       const errBody = (await retryRes.json().catch(() => ({}))) as Record<string, unknown>;
+      if (retryRes.status === 401 && typeof window !== 'undefined' && getAccessToken()) {
+        window.dispatchEvent(new CustomEvent('billix:session-expired'));
+      }
       throw parseApiErrorPayload(retryRes.status, errBody);
+    }
+    if (typeof window !== 'undefined' && getAccessToken()) {
+      window.dispatchEvent(new CustomEvent('billix:session-expired'));
     }
   }
 

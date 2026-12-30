@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, CheckCircle2, RefreshCw } from 'lucide-react';
 import { forgotPasswordSchema } from '@billix/shared';
 import { toast } from 'sonner';
 import { AuthShell } from '@/components/auth/AuthShell';
@@ -22,11 +22,17 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setTimeout(() => setCooldownSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldownSeconds]);
+
+  async function sendResetRequest() {
     setFormError(null);
     const parsed = forgotPasswordSchema.safeParse({ email });
     if (!parsed.success) {
@@ -38,6 +44,7 @@ export default function ForgotPasswordPage() {
     try {
       await authApi.forgotPassword(parsed.data.email);
       setSent(true);
+      setCooldownSeconds(45);
       toast.success('Reset instructions sent if account exists.');
     } catch (err) {
       if (err instanceof ApiError) {
@@ -49,6 +56,11 @@ export default function ForgotPasswordPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await sendResetRequest();
   }
 
   return (
@@ -68,6 +80,16 @@ export default function ForgotPasswordPage() {
               If an account exists for <span className="font-semibold">{email}</span>, reset
               instructions are on the way.
             </p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || cooldownSeconds > 0}
+              onClick={() => void sendResetRequest()}
+              className="w-full rounded-full"
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              {cooldownSeconds > 0 ? `Resend in ${cooldownSeconds}s` : 'Resend Reset Link'}
+            </Button>
             <Button asChild variant="outline" className="w-full rounded-full">
               <Link href="/login">Return to Login</Link>
             </Button>
