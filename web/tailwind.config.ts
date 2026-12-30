@@ -9,7 +9,20 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
       colors: {
+        billix: {
+          canvas: '#F5F6FA',
+          obsidian: '#222026',
+          charcoal: '#212121',
+          cobalt: '#344ABF',
+          lavender: '#877FC1',
+          lavenderSoft: '#DBD3F5',
+          forest: '#0A3B2B',
+        },
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',

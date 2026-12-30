@@ -4,48 +4,38 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 228 33% 97%;
+    --foreground: 260 9% 14%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 260 9% 14%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    --popover-foreground: 260 9% 14%;
+    --primary: 231 57% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 254 57% 90%;
+    --secondary-foreground: 231 57% 36%;
+    --muted: 225 22% 95%;
+    --muted-foreground: 222 14% 44%;
+    --accent: 249 36% 63%;
+    --accent-foreground: 0 0% 100%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-    --radius: 0.5rem;
-  }
+    --border: 225 20% 90%;
+    --input: 225 20% 89%;
+    --ring: 231 57% 48%;
+    --radius: 0.75rem;
 
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    /* Bill-X Designref Canonical Tokens */
+    --billix-canvas: #f5f6fa;
+    --billix-surface: #ffffff;
+    --billix-surface-muted: #f6f7fa;
+    --billix-obsidian: #222026;
+    --billix-charcoal: #212121;
+    --billix-cobalt: #344abf;
+    --billix-lavender: #877fc1;
+    --billix-lavender-soft: #dbd3f5;
+    --billix-forest: #0a3b2b;
+    --billix-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   }
 }
 
@@ -54,8 +44,46 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    background-color: var(--billix-canvas);
+    color: var(--billix-charcoal);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    @apply antialiased;
   }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .billix-card {
+    background-color: var(--billix-surface);
+    border: 1px solid rgba(203, 213, 225, 0.7);
+    border-radius: 20px;
+    box-shadow: 0 1px 2px rgba(34, 32, 38, 0.03), 0 8px 24px rgba(34, 32, 38, 0.03);
+    transition: transform 200ms var(--billix-ease-out-quart),
+      box-shadow 200ms var(--billix-ease-out-quart),
+      border-color 180ms ease;
+  }
+  .billix-transition {
+    transition: transform 220ms var(--billix-ease-out-quart),
+      opacity 220ms var(--billix-ease-out-quart);
+  }
+}
+
+/* Subtle custom scrollbars for high-density POS tables & carts */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(135, 127, 193, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(52, 74, 191, 0.5);
 }
 
 @keyframes billix-rise {
@@ -70,12 +98,15 @@
 }
 
 .animate-billix-rise {
-  animation: billix-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: billix-rise 420ms var(--billix-ease-out-quart) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-billix-rise {
+  .animate-billix-rise,
+  .billix-card,
+  .billix-transition {
     animation: none;
+    transition: none;
   }
 }
 
