@@ -13,6 +13,7 @@ import {
   Keyboard,
   LogOut,
   Menu,
+  Printer,
   ReceiptText,
   RefreshCw,
   Search,
@@ -48,6 +49,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
     loading,
     user,
     store,
+    activePrinter,
     terminalCode,
     isStandalone,
     isOnline,
@@ -133,10 +135,10 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           'hidden shrink-0 p-3 transition-all duration-200 lg:flex',
-          collapsed ? 'w-[84px]' : 'w-60',
+          collapsed ? 'w-[84px]' : 'w-[236px]',
         )}
       >
-        <div className="flex w-full flex-col justify-between rounded-[22px] bg-[#222026] p-3.5 text-white shadow-xl shadow-slate-900/10">
+        <div className="flex w-full flex-col justify-between rounded-[24px] bg-[#222026] p-3.5 text-white shadow-[0_18px_40px_rgba(34,32,38,0.16)]">
           <div className="space-y-5">
             <div className="flex items-center justify-between px-1 pt-1">
               <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
@@ -267,7 +269,7 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-[#F5F6FA] px-3 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800 md:inline-flex"
+              className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-[#F5F6FA] px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 md:inline-flex"
             >
               <Search className="h-3.5 w-3.5" />
               <span>Quick jump</span>
@@ -275,6 +277,17 @@ function PosShellInner({ children }: { children: React.ReactNode }) {
                 Ctrl K
               </kbd>
             </button>
+
+            <Link
+              href="/settings"
+              title="Manage Printers & Receipt Templates"
+              className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-[#F5F6FA] px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#877FC1] hover:text-[#344ABF] xl:inline-flex"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#344ABF]" />
+              <span className="max-w-[96px] truncate">
+                {activePrinter ? activePrinter.connectionType.replace('_', ' ') : 'PRINT READY'}
+              </span>
+            </Link>
 
             <button
               type="button"

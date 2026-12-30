@@ -31,7 +31,7 @@ const ROUTE_COMMANDS = [
   { href: '/inventory', label: 'Inventory & Stock Ledger', hint: 'Products, CSV, Barcodes', icon: Boxes },
   { href: '/transactions', label: 'Transaction History', hint: 'Receipts, Reprint, PIN Void', icon: ReceiptText },
   { href: '/operations', label: 'Shifts & Khata', hint: 'Cash Float, Z-Report, Customer Credit', icon: Clock3 },
-  { href: '/settings', label: 'Store & Bill Settings', hint: '58mm/80mm, Languages, Staff, Backup', icon: Settings },
+  { href: '/settings', label: 'Store, Printers & Templates', hint: 'USB/LAN/BT Printers, EN/TA Bills, Staff, Backup', icon: Settings },
 ] as const;
 
 export function CommandPalette({
