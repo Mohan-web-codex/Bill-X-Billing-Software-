@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { idParamSchema, staffProfileCreateSchema, staffProfileUpdateSchema } from '@billix/shared';
 import { invalidateUserProfileCache } from '../lib/cache';
+import { recordSecurityAudit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
@@ -69,6 +70,15 @@ staffRouter.post(
       });
 
       invalidateUserProfileCache(created.authUserId, created.id);
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: actor.id,
+        action: 'STAFF_CREATED',
+        resourceType: 'UserProfile',
+        resourceId: created.id,
+        req,
+        metadata: { role: created.role, targetEmail: created.email },
+      });
       res.status(201).json({ staff: toUserProfileDTO(created) });
     } catch (err) {
       next(err);
@@ -120,6 +130,15 @@ staffRouter.patch(
       });
 
       invalidateUserProfileCache(updated.authUserId, updated.id);
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: actor.id,
+        action: 'STAFF_UPDATED',
+        resourceType: 'UserProfile',
+        resourceId: updated.id,
+        req,
+        metadata: { role: updated.role },
+      });
       res.status(200).json({ staff: toUserProfileDTO(updated) });
     } catch (err) {
       next(err);

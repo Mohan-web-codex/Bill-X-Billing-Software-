@@ -43,3 +43,22 @@ export interface UserProfileDTO {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface SecurityAuditLogDTO {
+  id: string;
+  storeId: string | null;
+  actorProfileId: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actorProfile?: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+  } | null;
+}

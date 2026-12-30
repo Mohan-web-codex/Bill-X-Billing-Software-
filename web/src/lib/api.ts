@@ -3,6 +3,7 @@
 import type {
   BillPaperWidth,
   PaymentMode,
+  SecurityAuditLogDTO,
   SupportedLanguage,
   TaxMode,
   UnitType,
@@ -312,6 +313,8 @@ export const settingsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  listAuditLogs: () =>
+    apiFetch<{ logs: SecurityAuditLogDTO[] }>('/api/settings/audit-logs'),
 };
 
 export const storageApi = {

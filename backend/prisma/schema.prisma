@@ -93,6 +93,7 @@ model UserProfile {
   invoicesAsCashier   Invoice[]
   approvedCreditNotes CreditNote[]
   openedShifts        Shift[]
+  securityAuditLogs   SecurityAuditLog[]
 
   @@index([storeId])
 }
@@ -136,8 +137,9 @@ model Store {
   heldCarts     HeldCart[]
   shifts        Shift[]
   customers     Customer[]
-  khataEntries  KhataEntry[]
-  settings      StoreSettings?
+  khataEntries      KhataEntry[]
+  settings          StoreSettings?
+  securityAuditLogs SecurityAuditLog[]
 
   @@index([ownerId])
 }
@@ -396,4 +398,24 @@ model StoreSettings {
   updatedAt      DateTime       @updatedAt
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+/// APPEND-ONLY security audit log for auth, PIN overrides, voids, staff, printers, templates, and backups.
+model SecurityAuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  storeId        String?  @db.Uuid
+  actorProfileId String?  @db.Uuid
+  action         String
+  resourceType   String
+  resourceId     String?
+  ipAddress      String?
+  userAgent      String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  store        Store?       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  actorProfile UserProfile? @relation(fields: [actorProfileId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, createdAt])
+  @@index([actorProfileId, createdAt])
 }

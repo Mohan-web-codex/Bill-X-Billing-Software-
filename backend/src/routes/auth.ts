@@ -16,6 +16,7 @@ import {
   type UserProfileDTO,
 } from '@billix/shared';
 import { getAllowedOrigins, getEnv } from '../config/env';
+import { recordSecurityAudit } from '../lib/audit';
 import {
   getCachedStoreBundle,
   invalidateUserProfileCache,
@@ -280,6 +281,14 @@ authRouter.post(
           role: UserRole.OWNER,
         },
       });
+      void recordSecurityAudit({
+        storeId: profile.storeId,
+        actorProfileId: profile.id,
+        action: 'AUTH_SIGNUP',
+        resourceType: 'UserProfile',
+        resourceId: profile.id,
+        req,
+      });
 
       const recoveryCodes = await createRecoveryCodesForUser(profile.id);
       const cookieHeader = buildCookieString(authRes.cookies);
@@ -367,6 +376,14 @@ authRouter.post(
         store,
         terminal: store?.terminals[0] ?? null,
       });
+      void recordSecurityAudit({
+        storeId: profile.storeId,
+        actorProfileId: profile.id,
+        action: 'AUTH_LOGIN',
+        resourceType: 'UserProfile',
+        resourceId: profile.id,
+        req,
+      });
     } catch (err) {
       next(err);
     }
@@ -453,6 +470,11 @@ authRouter.post(
       if (authRes.status < 200 || authRes.status >= 300) {
         throw new AppError(400, 'RESET_FAILED', 'Password reset token is invalid or expired');
       }
+      void recordSecurityAudit({
+        action: 'AUTH_PASSWORD_RESET',
+        resourceType: 'UserProfile',
+        req,
+      });
       res.status(200).json({ ok: true, message: 'Password updated successfully' });
     } catch (err) {
       next(err);
@@ -508,6 +530,14 @@ authRouter.post(
         pin,
         req.auth!.userProfile,
       );
+      void recordSecurityAudit({
+        storeId: req.auth!.userProfile.storeId!,
+        actorProfileId: req.auth!.userProfile.id,
+        action: 'MANAGER_PIN_VERIFIED',
+        resourceType: 'UserProfile',
+        resourceId: approver.id,
+        req,
+      });
       res.status(200).json({
         verified: true,
         approvedBy: {
@@ -537,6 +567,14 @@ authRouter.post(
         data: { managerPinHash },
       });
       invalidateUserProfileCache(updated.authUserId, updated.id);
+      void recordSecurityAudit({
+        storeId: updated.storeId,
+        actorProfileId: updated.id,
+        action: 'MANAGER_PIN_SET',
+        resourceType: 'UserProfile',
+        resourceId: updated.id,
+        req,
+      });
       res.status(200).json({ ok: true, user: toUserProfileDTO(updated) });
     } catch (err) {
       next(err);
@@ -605,6 +643,15 @@ authRouter.post(
         method: 'POST',
         body: { email: userProfile.email, redirectTo: `${origin}/reset-password` },
       }).catch(() => undefined);
+
+      void recordSecurityAudit({
+        storeId: userProfile.storeId,
+        actorProfileId: userProfile.id,
+        action: 'AUTH_RECOVERY_CODE',
+        resourceType: 'RecoveryCode',
+        resourceId: matchedCodeId,
+        req,
+      });
 
       res.status(200).json({
         recovered: true,

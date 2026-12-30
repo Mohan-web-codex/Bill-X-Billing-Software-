@@ -9,6 +9,7 @@ import {
   buildUpiUri,
 } from '@billix/shared';
 import { z } from 'zod';
+import { recordSecurityAudit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireStore, verifyManagerPin } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
@@ -246,6 +247,19 @@ invoicesRouter.post(
         return { invoice: voided, creditNote };
       });
 
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: manager.id,
+        action: 'INVOICE_VOIDED',
+        resourceType: 'Invoice',
+        resourceId: updated.invoice.id,
+        req,
+        metadata: {
+          invoiceNumber: updated.invoice.invoiceNumber,
+          reason: cleanReason,
+          refundAmountPaise: updated.creditNote.refundAmountPaise,
+        },
+      });
       res.status(200).json(updated);
     } catch (err) {
       next(err);
@@ -374,6 +388,19 @@ invoicesRouter.post(
         return { invoice: updatedInvoice, creditNote };
       });
 
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: manager.id,
+        action: 'INVOICE_RETURNED',
+        resourceType: 'CreditNote',
+        resourceId: result.creditNote.id,
+        req,
+        metadata: {
+          invoiceId: result.invoice.id,
+          refundAmountPaise: body.refundAmountPaise,
+          reason: cleanReason,
+        },
+      });
       res.status(201).json(result);
     } catch (err) {
       next(err);

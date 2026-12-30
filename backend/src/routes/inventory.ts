@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Prisma, StockReason, UnitType, UserRole } from '@prisma/client';
 import { formatINR, stockLedgerEntrySchema, uuidSchema } from '@billix/shared';
 import { z } from 'zod';
+import { recordSecurityAudit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore, verifyManagerPin } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
@@ -97,6 +98,23 @@ inventoryRouter.post(
           currentStockQty: Number(agg._sum.deltaQty ?? 0),
         };
       });
+
+      if (body.reason === 'ADJUSTMENT' || Number(body.deltaQty) < 0) {
+        void recordSecurityAudit({
+          storeId,
+          actorProfileId: approvedById,
+          action: 'STOCK_ADJUSTED',
+          resourceType: 'StockLedger',
+          resourceId: entry.created.id,
+          req,
+          metadata: {
+            productId: product.id,
+            sku: product.sku,
+            reason: body.reason,
+            deltaQty: Number(body.deltaQty),
+          },
+        });
+      }
 
       res.status(201).json({
         entry: {

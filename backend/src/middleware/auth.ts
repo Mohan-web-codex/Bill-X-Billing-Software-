@@ -12,6 +12,7 @@ import {
   resetAllPinLockouts,
   setCachedUserProfile,
 } from '../lib/cache';
+import { recordSecurityAudit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
 import { AppError } from './errorHandler';
 
@@ -303,6 +304,14 @@ export async function verifyManagerPin(
 
   const failure = recordFailedPinAttempt(lockKey);
   if (failure.locked) {
+    void recordSecurityAudit({
+      storeId,
+      actorProfileId: actorProfile?.id ?? null,
+      action: 'MANAGER_PIN_LOCKED',
+      resourceType: 'UserProfile',
+      resourceId: actorProfile?.id ?? null,
+      metadata: { attempts: 5 },
+    });
     const mins = Math.max(1, Math.ceil(failure.remainingMs / 60_000));
     throw new AppError(
       423,
@@ -311,6 +320,15 @@ export async function verifyManagerPin(
       { retryAfterSeconds: Math.ceil(failure.remainingMs / 1000) },
     );
   }
+
+  void recordSecurityAudit({
+    storeId,
+    actorProfileId: actorProfile?.id ?? null,
+    action: 'MANAGER_PIN_FAILED',
+    resourceType: 'UserProfile',
+    resourceId: actorProfile?.id ?? null,
+    metadata: { remainingAttempts: failure.remainingAttempts },
+  });
 
   throw new AppError(
     403,

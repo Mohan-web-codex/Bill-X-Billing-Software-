@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { storeBackupPayloadSchema, storeSettingsUpdateSchema } from '@billix/shared';
 import { invalidateStoreCache } from '../lib/cache';
+import { recordSecurityAudit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole, requireStore } from '../middleware/auth';
 import { validateRequest } from '../middleware/validate';
@@ -98,6 +99,19 @@ settingsRouter.patch(
       });
 
       invalidateStoreCache(storeId);
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: req.auth!.userProfile.id,
+        action: 'SETTINGS_UPDATED',
+        resourceType: 'StoreSettings',
+        resourceId: storeId,
+        req,
+        metadata: {
+          billPaperWidth: body.billPaperWidth,
+          appLanguage: body.appLanguage,
+          billLanguage: body.billLanguage,
+        },
+      });
       res.status(200).json({ settings: formatStoreSettings(saved) });
     } catch (err) {
       next(err);
@@ -177,6 +191,19 @@ settingsRouter.get(
         })),
       };
 
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: req.auth!.userProfile.id,
+        action: 'BACKUP_EXPORTED',
+        resourceType: 'Store',
+        resourceId: storeId,
+        req,
+        metadata: {
+          categories: categories.length,
+          products: products.length,
+          customers: customers.length,
+        },
+      });
       res.status(200).json(payload);
     } catch (err) {
       next(err);
@@ -359,7 +386,42 @@ settingsRouter.post(
       });
 
       invalidateStoreCache(storeId);
+      void recordSecurityAudit({
+        storeId,
+        actorProfileId: actor.id,
+        action: 'BACKUP_IMPORTED',
+        resourceType: 'Store',
+        resourceId: storeId,
+        req,
+        metadata: summary,
+      });
       res.status(200).json({ ok: true, restored: summary });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+settingsRouter.get(
+  '/audit-logs',
+  requireRole(UserRole.OWNER, UserRole.MANAGER),
+  async (req, res, next) => {
+    try {
+      const storeId = req.auth!.userProfile.storeId!;
+      const logs = await prisma.securityAuditLog.findMany({
+        where: { storeId },
+        include: {
+          actorProfile: { select: { id: true, name: true, email: true, role: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      res.status(200).json({
+        logs: logs.map((l) => ({
+          ...l,
+          createdAt: l.createdAt.toISOString(),
+        })),
+      });
     } catch (err) {
       next(err);
     }
