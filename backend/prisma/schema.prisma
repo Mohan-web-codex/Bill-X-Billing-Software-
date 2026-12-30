@@ -75,6 +75,19 @@ enum AppLanguage {
   hi
 }
 
+enum PrinterConnectionType {
+  USB
+  WIRED_LAN
+  BLUETOOTH
+  WIFI
+  SYSTEM_PRINT
+}
+
+enum ReceiptLanguage {
+  en
+  ta
+}
+
 model UserProfile {
   id             String   @id @default(uuid()) @db.Uuid
   authUserId     String   @unique
@@ -140,6 +153,8 @@ model Store {
   khataEntries      KhataEntry[]
   settings          StoreSettings?
   securityAuditLogs SecurityAuditLog[]
+  printerDevices    PrinterDevice[]
+  receiptTemplates  ReceiptTemplate[]
 
   @@index([ownerId])
 }
@@ -418,4 +433,49 @@ model SecurityAuditLog {
 
   @@index([storeId, createdAt])
   @@index([actorProfileId, createdAt])
+}
+
+model PrinterDevice {
+  id             String                @id @default(uuid()) @db.Uuid
+  storeId        String                @db.Uuid
+  name           String
+  connectionType PrinterConnectionType
+  paperWidth     BillPaperWidth        @default(W80MM)
+  address        String?
+  port           Int                   @default(9100)
+  autoCut        Boolean               @default(true)
+  openCashDrawer Boolean               @default(false)
+  isDefault      Boolean               @default(false)
+  isActive       Boolean               @default(true)
+  lastTestedAt   DateTime?
+  lastStatus     String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, isDefault])
+}
+
+model ReceiptTemplate {
+  id            String          @id @default(uuid()) @db.Uuid
+  storeId       String          @db.Uuid
+  name          String
+  language      ReceiptLanguage @default(en)
+  paperWidth    BillPaperWidth  @default(W80MM)
+  headerTitle   String          @default("")
+  subHeader     String          @default("")
+  showLogo      Boolean         @default(true)
+  showGstin     Boolean         @default(true)
+  showHsn       Boolean         @default(false)
+  showTaxBreakup Boolean        @default(true)
+  showUpiQr     Boolean         @default(true)
+  footerText    String          @default("Thank you for shopping with us!")
+  isDefault     Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, isDefault])
 }
