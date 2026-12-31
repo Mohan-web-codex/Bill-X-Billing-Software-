@@ -89,6 +89,8 @@ export default function TransactionsPage() {
   const [returnDialogOpen, setReturnDialogOpen] = useState(false);
   const [returnReason, setReturnReason] = useState('');
   const [returnAmountRupees, setReturnAmountRupees] = useState('');
+  const [returnItemQtys, setReturnItemQtys] = useState<Record<string, string>>({});
+  const [gstSupplyType, setGstSupplyType] = useState<'INTRA' | 'INTER'>('INTRA');
   const [submitting, setSubmitting] = useState(false);
   const [modalErrors, setModalErrors] = useState<Record<string, string>>({});
   const [modalFormError, setModalFormError] = useState<string | null>(null);
@@ -233,6 +235,39 @@ export default function TransactionsPage() {
     }
   }
 
+  function openReturnModal(inv: TxInvoiceRow) {
+    const initialQtys: Record<string, string> = {};
+    for (const it of inv.items) {
+      initialQtys[it.productId] = '0';
+    }
+    setReturnItemQtys(initialQtys);
+    setReturnAmountRupees((inv.totalPaise / 100).toFixed(2));
+    setReturnReason('');
+    setManagerPin('');
+    setModalErrors({});
+    setModalFormError(null);
+    setReturnDialogOpen(true);
+  }
+
+  function updateReturnItemQty(productId: string, qtyStr: string) {
+    if (!selected) return;
+    const nextMap = { ...returnItemQtys, [productId]: qtyStr };
+    setReturnItemQtys(nextMap);
+
+    let totalRefundPaise = 0;
+    for (const it of selected.items) {
+      const q = Number(nextMap[it.productId] || '0');
+      const sold = Number(it.quantity) || 1;
+      if (Number.isFinite(q) && q > 0) {
+        const clamped = Math.min(sold, q);
+        totalRefundPaise += Math.round((it.lineTotalPaise * clamped) / sold);
+      }
+    }
+    if (totalRefundPaise > 0) {
+      setReturnAmountRupees((totalRefundPaise / 100).toFixed(2));
+    }
+  }
+
   async function handleReturnInvoice(e: React.FormEvent) {
     e.preventDefault();
     if (!selected) return;
@@ -245,19 +280,46 @@ export default function TransactionsPage() {
       setModalErrors({ managerPin: 'Manager PIN must be 4 to 6 digits' });
       return;
     }
+
+    const returnedItems: Array<{ productId: string; quantity: string }> = [];
+    for (const it of selected.items) {
+      const qStr = (returnItemQtys[it.productId] || '0').trim();
+      const qNum = Number(qStr);
+      if (Number.isFinite(qNum) && qNum > 0) {
+        if (qNum > Number(it.quantity)) {
+          setModalFormError(`Return qty for "${it.itemNameSnapshot}" exceeds sold qty (${it.quantity}).`);
+          return;
+        }
+        returnedItems.push({ productId: it.productId, quantity: String(Number(qNum.toFixed(3))) });
+      }
+    }
+
+    let refundAmountPaise = 0;
+    try {
+      refundAmountPaise = toPaise(returnAmountRupees);
+    } catch {
+      setModalFormError('Enter a valid refund amount in ₹');
+      return;
+    }
+    if (refundAmountPaise <= 0 || refundAmountPaise > selected.totalPaise) {
+      setModalFormError('Refund amount must be between ₹0.01 and the invoice grand total.');
+      return;
+    }
+
     setModalErrors({});
     setSubmitting(true);
     try {
-      const refundAmountPaise = toPaise(returnAmountRupees);
       await billingApi.returnInvoice(selected.id, {
         reason: returnReason.trim(),
         refundAmountPaise,
         managerPin: managerPin.trim(),
+        ...(returnedItems.length > 0 ? { items: returnedItems } : {}),
       });
       toast.success(`Credit note recorded for ${selected.invoiceNumber}`);
       setReturnDialogOpen(false);
       setReturnReason('');
       setReturnAmountRupees('');
+      setReturnItemQtys({});
       setManagerPin('');
       setSelected(null);
       await loadInvoices();
@@ -455,9 +517,31 @@ export default function TransactionsPage() {
 
           {selected && store && (
             <div className="mt-5 space-y-5">
-              <div className="rounded-2xl border border-slate-200 bg-[#F5F6FA] p-4 text-xs">
+              <div className="rounded-2xl border border-[#E4E7F1] bg-[#F5F6FA] p-4 text-xs">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                  <span className="font-semibold text-slate-600">Tax &amp; Line Summary</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-600">GST &amp; Tax Breakup</span>
+                    <div className="inline-flex rounded-lg bg-white p-0.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setGstSupplyType('INTRA')}
+                        className={`rounded-md px-1.5 py-0.5 font-semibold ${
+                          gstSupplyType === 'INTRA' ? 'bg-[#344ABF] text-white' : 'text-slate-500'
+                        }`}
+                      >
+                        CGST+SGST
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGstSupplyType('INTER')}
+                        className={`rounded-md px-1.5 py-0.5 font-semibold ${
+                          gstSupplyType === 'INTER' ? 'bg-[#344ABF] text-white' : 'text-slate-500'
+                        }`}
+                      >
+                        IGST
+                      </button>
+                    </div>
+                  </div>
                   <Badge
                     className={
                       selected.status === 'VOIDED'
@@ -475,10 +559,27 @@ export default function TransactionsPage() {
                     <span>Taxable Subtotal</span>
                     <span className="font-mono">{formatINR(selected.subtotalPaise)}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>GST (CGST + SGST)</span>
-                    <span className="font-mono">{formatINR(selected.taxPaise)}</span>
-                  </div>
+                  {gstSupplyType === 'INTRA' ? (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST (50%)</span>
+                        <span className="font-mono">
+                          {formatINR(Math.round(selected.taxPaise / 2))}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST (50%)</span>
+                        <span className="font-mono">
+                          {formatINR(selected.taxPaise - Math.round(selected.taxPaise / 2))}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between text-slate-600">
+                      <span>IGST (100%)</span>
+                      <span className="font-mono">{formatINR(selected.taxPaise)}</span>
+                    </div>
+                  )}
                   {selected.discountPaise > 0 && (
                     <div className="flex justify-between text-emerald-700">
                       <span>Discount</span>
@@ -571,12 +672,7 @@ export default function TransactionsPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      setReturnAmountRupees((selected.totalPaise / 100).toFixed(2));
-                      setModalErrors({});
-                      setModalFormError(null);
-                      setReturnDialogOpen(true);
-                    }}
+                    onClick={() => openReturnModal(selected)}
                     className="rounded-xl border-amber-300 text-xs font-semibold text-amber-800 hover:bg-amber-50"
                   >
                     <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Partial Return
@@ -658,12 +754,46 @@ export default function TransactionsPage() {
 
       {/* Manager-PIN Partial Return Modal */}
       <Dialog open={returnDialogOpen} onOpenChange={setReturnDialogOpen}>
-        <DialogContent className="rounded-2xl sm:max-w-md">
+        <DialogContent className="rounded-2xl sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Credit Note / Return ({selected?.invoiceNumber})</DialogTitle>
+            <DialogTitle>Credit Note / Partial Return ({selected?.invoiceNumber})</DialogTitle>
+            <DialogDescription>
+              Select item quantities to restock into StockLedger (or adjust refund amount directly).
+            </DialogDescription>
           </DialogHeader>
           {modalFormError && <InlineAlert variant="error" message={modalFormError} />}
           <form noValidate onSubmit={handleReturnInvoice} className="space-y-3.5">
+            {selected && selected.items.length > 0 && (
+              <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-[#E4E7F1] bg-[#F5F6FA] p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Select Returned Items
+                </p>
+                {selected.items.map((it) => (
+                  <div
+                    key={it.productId}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-900">{it.itemNameSnapshot}</p>
+                      <p className="font-mono text-[10px] text-slate-500">
+                        Sold: {it.quantity} • Total: {formatINR(it.lineTotalPaise)} • GST{' '}
+                        {(it.taxRateBpsSnapshot / 100).toFixed(0)}%
+                      </p>
+                    </div>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={it.quantity}
+                      step="0.001"
+                      aria-label={`Return qty for ${it.itemNameSnapshot}`}
+                      value={returnItemQtys[it.productId] ?? '0'}
+                      onChange={(e) => updateReturnItemQty(it.productId, e.target.value)}
+                      className="h-8 w-20 rounded-lg text-right font-mono text-xs tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Refund Amount (₹) *</Label>
               <Input
