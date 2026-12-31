@@ -44,7 +44,7 @@ jobs:
 
       - name: Secret & untracked env guard
         run: |
-          if git ls-files | grep -E '(^\.env|\.env\.local$|\.neon|^\.agent/)'; then
+          if git ls-files | grep -E '(^|/)\.(env(\.local)?|neon|agent)(/|$)'; then
             echo "Forbidden secret or local config file tracked in git!"
             exit 1
           fi
