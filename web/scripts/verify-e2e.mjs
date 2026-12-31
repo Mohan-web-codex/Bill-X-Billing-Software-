@@ -109,17 +109,24 @@ async function main() {
     const page = await context.newPage();
     attachObservers(page);
 
-    // 1. Public routes check at desktop (1440x900) and tablet (1024x768)
-    for (const route of ['/', '/login', '/signup', '/forgot-password', '/reset-password']) {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`${WEB_URL}${route}`, { waitUntil: 'networkidle' });
-      await assertNoHorizontalOverflow(page, route, '1440x900');
-
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await assertNoHorizontalOverflow(page, route, '1024x768');
+    // 1. Public routes + 404 check across Desktop (1440x900), Tablet (1024x768), and Mobile (390x844)
+    for (const route of ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/non-existent-route']) {
+      for (const vp of [
+        { width: 1440, height: 900, label: '1440x900' },
+        { width: 1024, height: 768, label: '1024x768' },
+        { width: 390, height: 844, label: '390x844' },
+      ]) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        if (vp.label === '1440x900') {
+          await page.goto(`${WEB_URL}${route}`, { waitUntil: 'networkidle' });
+        } else {
+          await page.waitForTimeout(150);
+        }
+        await assertNoHorizontalOverflow(page, route, vp.label);
+      }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    console.log('[PASS] Public routes verified at 1440x900 and 1024x768');
+    console.log('[PASS] Public routes + 404 verified at 1440x900, 1024x768, and 390x844');
 
     // 2. Signup fresh test owner
     const testEmail = `e2e.${Date.now()}@billix.test`;
@@ -159,25 +166,46 @@ async function main() {
     await page.waitForSelector('text=E2E Super Mart', { timeout: 30000 });
     console.log('[PASS] Onboarding inline validation + blank GSTIN -> /dashboard');
 
-    // 4. Settings: Manager PIN (2580), 58mm/80mm & Tamil/English bill preview
+    // 4. Settings: Manager PIN (2580), Security Audit Log, USB/BT Printers, Custom EN/TA Templates
     await page.goto(`${WEB_URL}/settings`, { waitUntil: 'networkidle' });
     await assertNoHorizontalOverflow(page, '/settings', '1440x900');
-    await page.click('button[role="tab"]:has-text("Staff & PIN")');
+
+    await page.click('button[role="tab"]:has-text("Staff, PIN & Audit")');
     await page.fill('input[placeholder*="numeric PIN"]', '2580');
     await page.click('button:has-text("Update Manager PIN")');
     await page.waitForSelector('text=Manager PIN updated', { timeout: 25000 });
 
-    await page.click('button[role="tab"]:has-text("Bill Template")');
-    await page.click('button:has-text("58mm Thermal Roll")');
-    await page.waitForSelector('text=Live 58mm Bill Preview', { timeout: 5000 });
-    const selects = page.locator('select');
-    await selects.nth(1).selectOption('ta');
+    // Manageable Multi-Transport Printers
+    await page.click('button[role="tab"]:has-text("Printers & Devices")');
+    await page.fill('input[placeholder*="Epson"]', 'E2E USB Counter');
+    await page.click('button:has-text("USB")');
+    await page.click('button:has-text("Add Printer Device")');
+    await page.waitForSelector('text=E2E USB Counter', { timeout: 25000 });
+
+    await page.fill('input[placeholder*="Epson"]', 'E2E BT 58mm');
+    await page.click('button:has-text("Bluetooth")');
+    await page.click('button:has-text("58mm Roll")');
+    await page.click('button:has-text("Add Printer Device")');
+    await page.waitForSelector('text=E2E BT 58mm', { timeout: 25000 });
+
+    await page.evaluate(() => {
+      window.open = () => null;
+    });
+    await page.locator('button:has-text("Test Print")').first().click();
+
+    // Custom Bilingual Templates Studio (en & ta only)
+    await page.click('button[role="tab"]:has-text("Bill Template & Languages")');
+    await page.click('button:has-text("New Template")');
+    await page.click('button:has-text("58mm Roll Format")');
+    await page.selectOption('select[aria-label="Template Bill Language"]', 'ta');
     await page.waitForSelector('text=Live 58mm Bill Preview (TA)', { timeout: 5000 });
-    await selects.nth(1).selectOption('en');
+    await page.click('button:has-text("Save Custom Template")');
+    await page.waitForSelector('text=Tamil Counter 58mm', { timeout: 25000 });
+
     await page.click('button:has-text("80mm Thermal Roll")');
     await page.click('button:has-text("Save Template & Languages")');
     await page.waitForSelector('text=Bill template & language preferences saved', { timeout: 25000 });
-    console.log('[PASS] Settings Manager PIN + 58mm/80mm + ta/hi/en preview');
+    console.log('[PASS] Settings Manager PIN + Multi-Transport Printers + Custom EN/TA Templates');
 
     // 5. Inventory: Create Category + Product + Stock Ledger + Barcode Sticker
     await page.goto(`${WEB_URL}/inventory`, { waitUntil: 'networkidle' });
@@ -199,7 +227,7 @@ async function main() {
     await inputs.nth(5).fill('135');
     await inputs.nth(6).fill('145');
     await inputs.nth(7).fill('1006');
-    await inputs.nth(9).fill('20');
+    await inputs.nth(12).fill('20');
     await prodDialog.locator('button[type="submit"]').click();
     await page.waitForSelector('text=E2E Basmati Rice 1kg', { timeout: 30000 });
 
@@ -212,10 +240,13 @@ async function main() {
     await page.keyboard.press('Escape');
     console.log('[PASS] Inventory CRUD + Stock Ledger + Barcode sheet');
 
-    // 6. Billing: Hold, Cash, QR Modal (Confirm & Print), zero split-payment UI
+    // 6. Billing: Counter Printer/Template Selector, Hold, Cash, QR Modal (Confirm & Print), zero split-payment UI
     await page.goto(`${WEB_URL}/billing`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('button:has-text("Add to Order")', { timeout: 30000 });
     await assertNoHorizontalOverflow(page, '/billing', '1440x900');
+    await page.waitForSelector('select[aria-label="Active Counter Printer"]', { timeout: 10000 });
+    await page.waitForSelector('select[aria-label="Active Receipt Template"]', { timeout: 10000 });
+
     const billingText = await page.locator('body').innerText();
     assert.ok(
       !/split payment|change due|tendered amount/i.test(billingText),
@@ -238,36 +269,58 @@ async function main() {
     await page.click('button:has-text("Cash")');
     await page.waitForSelector('text=finalized', { timeout: 30000 });
 
-    // QR checkout -> Confirm & Print Bill modal
+    // QR checkout with 2 qty -> Confirm & Print Bill modal (keeps 2nd item returnable & 1st voidable!)
     await page.click('button:has-text("Add to Order")');
+    await page.click('button[aria-label*="Increase"]');
     await page.click('button:has-text("QR (Online)")');
     await page.waitForSelector('text=Scan & Pay via UPI', { timeout: 30000 });
     await page.click('button:has-text("Confirm & Print Bill")');
-    console.log('[PASS] Billing Hold, Cash, and QR (Online) Confirm & Print');
+    console.log('[PASS] Billing Hold, Cash, and QR (Online) Confirm & Print + Printer/Template selectors');
 
-    // 7. Transactions: Preview Drawer + PIN Void
+    // 7. Transactions: GST Breakup + Partial Return + PIN Void
     await page.goto(`${WEB_URL}/transactions`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('button:has-text("E2E Basmati Rice 1kg")', { timeout: 30000 });
     await assertNoHorizontalOverflow(page, '/transactions', '1440x900');
-    await page.click('button:has-text("E2E Basmati Rice 1kg")');
-    await page.waitForSelector('text=Tax & Line Summary', { timeout: 15000 });
+
+    // Click latest invoice (QR 2x = ₹270) -> Partial Return 1 unit
+    await page.locator('button:has-text("E2E Basmati Rice 1kg")').first().click();
+    await page.waitForSelector('text=GST & Tax Breakup', { timeout: 15000 });
+    await page.click('button:has-text("IGST")');
+    await page.click('button:has-text("CGST+SGST")');
+    await page.click('button:has-text("Partial Return")');
+    const retModal = page.locator('[role="dialog"]');
+    await retModal.locator('input[type="number"]').first().fill('1');
+    await retModal.locator('input').nth(2).fill('E2E damaged packet');
+    await retModal.locator('input[type="password"]').fill('2580');
+    await retModal.locator('button[type="submit"]').click();
+    await page.waitForSelector('text=PARTIAL_RETURN', { timeout: 30000 });
+
+    // Click 2nd invoice (Cash 1x) -> Void Invoice
+    await page.locator('button:has-text("E2E Basmati Rice 1kg")').nth(1).click();
+    await page.waitForSelector('text=GST & Tax Breakup', { timeout: 15000 });
     await page.click('button:has-text("Void Invoice (PIN)")');
     const voidModal = page.locator('[role="dialog"]');
     await voidModal.locator('input').nth(0).fill('E2E audit void');
     await voidModal.locator('input').nth(1).fill('2580');
     await voidModal.locator('button[type="submit"]').click();
     await page.waitForSelector('text=VOIDED', { timeout: 30000 });
-    console.log('[PASS] Transactions preview + PIN Void');
+    console.log('[PASS] Transactions GST Breakup + Partial Return + PIN Void');
 
-    // 8. Operations: Shift Z-Report + Khata customer
+    // 8. Operations: Shift Open + Petty Cash + Z-Report + Khata Customer & Statement
     await page.goto(`${WEB_URL}/operations`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('button:has-text("Open Shift on Terminal")', { timeout: 30000 });
     await assertNoHorizontalOverflow(page, '/operations', '1440x900');
     await page.click('button:has-text("Open Shift on Terminal")');
     await page.waitForSelector('text=Active Shift Summary', { timeout: 30000 });
-    await page.fill('input[placeholder="0.00"]', '1135');
+
+    await page.click('button:has-text("Tea & Snacks")');
+    await page.fill('input[placeholder*="Petty Cash"]', '50');
+    await page.click('button:has-text("Log Expense")');
+    await page.waitForSelector('text=Petty cash recorded', { timeout: 25000 });
+
+    await page.fill('input[placeholder="0.00"]', '950');
     await page.click('button:has-text("Close Shift & Print Z-Report")');
-    await page.waitForSelector('text=End-of-Shift Z-Report', { timeout: 30000 });
+    await page.waitForSelector('text=Print Z-Report Summary', { timeout: 30000 });
     await page.keyboard.press('Escape');
 
     await page.click('button[role="tab"]:has-text("Customer Khata")');
@@ -277,9 +330,12 @@ async function main() {
     await custDialog.locator('input').nth(1).fill('9840012345');
     await custDialog.locator('button[type="submit"]').click();
     await page.waitForSelector('text=Ramesh E2E', { timeout: 25000 });
-    console.log('[PASS] Operations Shift Z-Report + Khata customer');
+    await page.click('button:has-text("Statement")');
+    await page.waitForSelector('text=Khata Statement — Ramesh E2E', { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    console.log('[PASS] Operations Shift + Petty Cash + Z-Report + Khata Statement');
 
-    // 9. Dashboard: Analytics + PDF download + tablet viewport check across all POS routes
+    // 9. Dashboard: Analytics + PDF download + Tablet (1024x768) & Mobile (390x844) viewport checks
     await page.goto(`${WEB_URL}/dashboard`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('button:has-text("Export PDF")', { timeout: 30000 });
     await assertNoHorizontalOverflow(page, '/dashboard', '1440x900');
@@ -289,14 +345,19 @@ async function main() {
     ]);
     assert.ok(download.suggestedFilename().endsWith('.pdf'), 'Expected PDF export filename');
 
-    await page.setViewportSize({ width: 1024, height: 768 });
-    for (const posRoute of ['/dashboard', '/billing', '/inventory', '/transactions', '/operations', '/settings']) {
-      await page.goto(`${WEB_URL}${posRoute}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('main', { timeout: 20000 });
-      await page.waitForTimeout(400);
-      await assertNoHorizontalOverflow(page, posRoute, '1024x768');
+    for (const vp of [
+      { width: 1024, height: 768, label: '1024x768' },
+      { width: 390, height: 844, label: '390x844' },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      for (const posRoute of ['/dashboard', '/billing', '/inventory', '/transactions', '/operations', '/settings']) {
+        await page.goto(`${WEB_URL}${posRoute}`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('main', { timeout: 20000 });
+        await page.waitForTimeout(350);
+        await assertNoHorizontalOverflow(page, posRoute, vp.label);
+      }
     }
-    console.log('[PASS] Analytics PDF export + Tablet 1024x768 overflow checks');
+    console.log('[PASS] Analytics PDF export + Tablet (1024x768) & Mobile (390x844) overflow checks');
 
     // 10. Offline Standalone Mode check
     const offlineContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
