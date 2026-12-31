@@ -285,17 +285,17 @@ export default function TransactionsPage() {
       </div>
 
       {/* Status Tabs & Search Filters matching transaction(history).png */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="billix-card flex flex-wrap items-center justify-between gap-3 p-3.5">
+        <div className="flex flex-wrap gap-1.5 rounded-xl bg-[#F5F6FA] p-1">
           {(['ALL', 'COMPLETED', 'PARTIAL_RETURN', 'VOIDED'] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                 statusFilter === st
-                  ? 'bg-[#344ABF] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-[#344ABF] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
               }`}
             >
               {st === 'ALL' ? 'All Status' : st.replace('_', ' ')}
@@ -310,13 +310,13 @@ export default function TransactionsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search bill # or customer..."
-              className="h-9 rounded-xl pl-8 text-xs"
+              className="h-9 rounded-xl border-[#E4E7F1] bg-[#FCFCFE] pl-8 text-xs"
             />
           </div>
           <select
             value={modeFilter}
             onChange={(e) => setModeFilter(e.target.value as 'ALL' | PaymentMode)}
-            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+            className="h-9 rounded-xl border border-[#E4E7F1] bg-[#FCFCFE] px-2.5 text-xs font-medium text-slate-700"
           >
             <option value="ALL">All Modes</option>
             <option value="CASH">Cash</option>
@@ -326,13 +326,13 @@ export default function TransactionsPage() {
             type="date"
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
-            className="h-9 w-36 rounded-xl text-xs"
+            className="h-9 w-36 rounded-xl border-[#E4E7F1] bg-[#FCFCFE] text-xs"
           />
           <Input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            className="h-9 w-36 rounded-xl text-xs"
+            className="h-9 w-36 rounded-xl border-[#E4E7F1] bg-[#FCFCFE] text-xs"
           />
         </div>
       </div>
@@ -371,7 +371,7 @@ export default function TransactionsPage() {
               key={inv.id}
               type="button"
               onClick={() => setSelected(inv)}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 text-left shadow-sm transition-all hover:border-[#344ABF]/50 hover:shadow-md"
+              className="flex flex-col justify-between rounded-[20px] border border-[#E4E7F1] bg-[#FCFCFE] p-5 text-left shadow-[0_2px_10px_rgba(30,28,36,0.03)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#344ABF]/45 hover:bg-white hover:shadow-[0_8px_22px_rgba(30,28,36,0.06)]"
             >
               <div className="flex w-full items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -388,10 +388,10 @@ export default function TransactionsPage() {
                 <Badge
                   className={
                     inv.status === 'VOIDED'
-                      ? 'bg-rose-50 text-rose-700 hover:bg-rose-50'
+                      ? 'rounded-full bg-rose-50 text-rose-700 hover:bg-rose-50'
                       : inv.status === 'PARTIAL_RETURN'
-                        ? 'bg-amber-50 text-amber-800 hover:bg-amber-50'
-                        : 'bg-indigo-50 text-[#344ABF] hover:bg-indigo-50'
+                        ? 'rounded-full bg-amber-50 text-amber-800 hover:bg-amber-50'
+                        : 'rounded-full bg-[#E9EDFC] text-[#344ABF] hover:bg-[#E9EDFC]'
                   }
                 >
                   {inv.status}
@@ -400,28 +400,45 @@ export default function TransactionsPage() {
 
               <div className="mt-3 flex w-full items-center justify-between">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900">
+                  <p className="truncate text-sm font-bold text-[#141418]">
                     {inv.items[0]?.itemNameSnapshot || 'Invoice'}
                     {inv.items.length > 1 ? ` +${inv.items.length - 1} more` : ''}
                   </p>
-                  <p className="text-xs text-slate-500">
-                    {inv.customerName} • {new Date(inv.createdAt).toLocaleString('en-IN')}
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {inv.items.length} item(s) snapshotted
                   </p>
                 </div>
-                <div className="text-right pl-4">
-                  <p className="font-mono text-lg font-bold tabular-nums text-slate-900">
+                <div className="pl-4 text-right">
+                  <p className="font-mono text-lg font-bold tabular-nums text-[#141418]">
                     {formatINR(inv.totalPaise)}
                   </p>
-                  <Badge
-                    variant="secondary"
-                    className={
-                      inv.paymentMode === 'CASH'
-                        ? 'mt-1 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700'
-                        : 'mt-1 rounded-full bg-[#DBD3F5]/70 text-[10px] font-bold text-[#344ABF]'
-                    }
+                </div>
+              </div>
+
+              <div className="mt-3.5 grid w-full grid-cols-3 gap-2 border-t border-dashed border-[#E4E7F1] pt-3 text-[11px]">
+                <div className="min-w-0">
+                  <p className="text-slate-400">Order Date</p>
+                  <p className="truncate font-semibold text-slate-700">
+                    {new Date(inv.createdAt).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-slate-400">Customer</p>
+                  <p className="truncate font-semibold text-slate-700">{inv.customerName}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-slate-400">Payment</p>
+                  <p
+                    className={`font-bold ${
+                      inv.paymentMode === 'CASH' ? 'text-slate-700' : 'text-[#344ABF]'
+                    }`}
                   >
                     {inv.paymentMode === 'CASH' ? 'CASH' : 'QR (ONLINE)'}
-                  </Badge>
+                  </p>
                 </div>
               </div>
             </button>

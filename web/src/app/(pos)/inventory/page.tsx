@@ -568,8 +568,8 @@ function InventoryContent() {
         </div>
       </div>
 
-      {/* Filters Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
+      {/* Filters Bar matching inventory(stock).png */}
+      <div className="billix-card flex flex-wrap items-center justify-between gap-3 p-3.5">
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
           <div className="relative min-w-[220px] flex-1 max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -577,14 +577,14 @@ function InventoryContent() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, SKU, or barcode..."
-              className="h-9 rounded-xl border-slate-200 pl-9 text-xs"
+              className="h-9 rounded-xl border-[#E4E7F1] bg-[#F5F6FA]/70 pl-9 text-xs focus-visible:bg-white"
             />
           </div>
 
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+            className="h-9 rounded-xl border border-[#E4E7F1] bg-[#FCFCFE] px-3 text-xs font-medium text-slate-700 focus:border-[#344ABF] focus:outline-none"
           >
             <option value="all">All Categories</option>
             {categories.map((c) => (
@@ -600,7 +600,7 @@ function InventoryContent() {
             className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
               lowStockOnly
                 ? 'border-amber-300 bg-amber-50 text-amber-800'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                : 'border-[#E4E7F1] bg-[#FCFCFE] text-slate-600 hover:bg-slate-50'
             }`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />
@@ -608,11 +608,11 @@ function InventoryContent() {
           </button>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="inline-flex rounded-xl bg-[#F5F6FA] p-1">
           <button
             type="button"
             onClick={() => setViewMode('grid')}
-            className={`rounded-lg p-1.5 ${viewMode === 'grid' ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+            className={`rounded-lg p-1.5 transition-all ${viewMode === 'grid' ? 'bg-white text-[#222026] shadow-xs' : 'text-slate-500 hover:text-slate-700'}`}
             aria-label="Grid view"
           >
             <LayoutGrid className="h-4 w-4" />
@@ -620,7 +620,7 @@ function InventoryContent() {
           <button
             type="button"
             onClick={() => setViewMode('table')}
-            className={`rounded-lg p-1.5 ${viewMode === 'table' ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+            className={`rounded-lg p-1.5 transition-all ${viewMode === 'table' ? 'bg-white text-[#222026] shadow-xs' : 'text-slate-500 hover:text-slate-700'}`}
             aria-label="Table view"
           >
             <List className="h-4 w-4" />
@@ -659,52 +659,52 @@ function InventoryContent() {
             return (
               <div
                 key={prod.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm"
+                className="flex flex-col justify-between rounded-[20px] border border-[#E4E7F1] bg-[#FCFCFE] p-4 shadow-[0_2px_10px_rgba(30,28,36,0.03)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#344ABF]/35 hover:bg-white hover:shadow-[0_8px_22px_rgba(30,28,36,0.06)]"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <Badge
                       variant="secondary"
-                      className={`rounded-full text-[11px] font-semibold ${
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
                         prod.currentStockQty <= 0
                           ? 'bg-rose-50 text-rose-700'
                           : isLow
                             ? 'bg-amber-50 text-amber-800'
-                            : 'bg-emerald-50 text-emerald-700'
+                            : 'bg-[#E9EDFC] text-[#344ABF]'
                       }`}
                     >
                       Qty: {prod.currentStockQty} {prod.unitType}
                     </Badge>
-                    <span className="font-mono text-[10px] text-slate-400">
+                    <span className="font-mono text-[10px] font-medium text-slate-400">
                       GST {(prod.taxRateBps / 100).toFixed(0)}%
                     </span>
                   </div>
 
-                  <h3 className="mt-2.5 line-clamp-2 text-sm font-bold text-slate-900">
+                  <h3 className="mt-3 line-clamp-2 text-sm font-bold text-[#141418]">
                     {prod.name}
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {prod.categoryName} • {prod.sku}
+                    {prod.categoryName} • <span className="font-mono">{prod.sku}</span>
                   </p>
 
-                  <div className="mt-2.5 flex items-baseline gap-2">
-                    <span className="font-mono text-lg font-bold text-slate-900">
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="font-mono text-lg font-bold tabular-nums text-[#141418]">
                       {formatINR(prod.sellingPricePaise)}
                     </span>
                     {prod.mrpPaise > prod.sellingPricePaise && (
-                      <span className="font-mono text-xs text-slate-400 line-through">
+                      <span className="font-mono text-xs tabular-nums text-[#9E9E9E] line-through">
                         {formatINR(prod.mrpPaise)}
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] tabular-nums text-slate-400">
                     Cost: {formatINR(prod.costPricePaise)} • Alert &le;{' '}
                     {prod.effectiveLowStockThreshold}
                     {prod.lowStockThresholdOverride !== null ? ' (override)' : ''}
                   </p>
                 </div>
 
-                <div className="mt-4 grid grid-cols-4 gap-1.5 border-t border-slate-100 pt-3">
+                <div className="mt-4 grid grid-cols-4 gap-1.5 border-t border-[#EAECF3] pt-3">
                   {canManage && (
                     <Button
                       variant="outline"

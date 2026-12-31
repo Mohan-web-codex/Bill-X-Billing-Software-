@@ -286,7 +286,7 @@ export default function OperationsPage() {
           {loading ? (
             <div className="h-44 animate-pulse rounded-2xl bg-white" />
           ) : !currentShift ? (
-            <Card className="max-w-lg rounded-2xl border-slate-200 bg-white">
+            <Card className="billix-card max-w-lg border-[#E4E7F1] bg-[#FCFCFE]">
               <CardHeader>
                 <CardTitle className="text-lg font-bold">Open Register Shift</CardTitle>
               </CardHeader>
@@ -315,7 +315,7 @@ export default function OperationsPage() {
             </Card>
           ) : (
             <div className="grid gap-5 lg:grid-cols-12">
-              <Card className="rounded-2xl border-slate-200 bg-white lg:col-span-7">
+              <Card className="billix-card border-[#E4E7F1] bg-[#FCFCFE] lg:col-span-7">
                 <CardHeader className="flex flex-row items-center justify-between">
                   <div>
                     <CardTitle className="text-lg font-bold">Active Shift Summary</CardTitle>
@@ -323,7 +323,7 @@ export default function OperationsPage() {
                       Opened {new Date(currentShift.openedAt).toLocaleString('en-IN')}
                     </p>
                   </div>
-                  <Badge className="bg-emerald-50 text-emerald-700">OPEN</Badge>
+                  <Badge className="rounded-full bg-emerald-50 text-emerald-700">OPEN</Badge>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -377,7 +377,7 @@ export default function OperationsPage() {
                 </CardContent>
               </Card>
 
-              <Card className="rounded-2xl border-slate-200 bg-white lg:col-span-5">
+              <Card className="billix-card border-[#E4E7F1] bg-[#FCFCFE] lg:col-span-5">
                 <CardHeader>
                   <CardTitle className="text-lg font-bold">Close Shift &amp; Z-Report</CardTitle>
                 </CardHeader>
