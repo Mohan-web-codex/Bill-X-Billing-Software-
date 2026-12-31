@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
+import { resetEnvCache } from '../config/env';
 import { prisma } from '../lib/prisma';
 import { setTestTokenVerifier } from '../middleware/auth';
 
@@ -19,6 +20,7 @@ describe('Neon Postgres Live Integration (scoped cleanup)', () => {
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
+    resetEnvCache();
     setTestTokenVerifier(async (token) => {
       if (token === 'live-int-token') {
         return { sub: testAuthUserId, email: testEmail, name: 'Integration Tester' };
@@ -30,13 +32,18 @@ describe('Neon Postgres Live Integration (scoped cleanup)', () => {
 
   afterAll(async () => {
     if (createdStoreId) {
+      await prisma.securityAuditLog.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.stockLedger.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.creditNote.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.invoiceItem.deleteMany({ where: { invoice: { storeId: createdStoreId } } });
       await prisma.invoice.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.heldCart.deleteMany({ where: { storeId: createdStoreId } });
+      await prisma.printerDevice.deleteMany({ where: { storeId: createdStoreId } });
+      await prisma.receiptTemplate.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.product.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.category.deleteMany({ where: { storeId: createdStoreId } });
+      await prisma.storeSettings.deleteMany({ where: { storeId: createdStoreId } });
+      await prisma.terminal.deleteMany({ where: { storeId: createdStoreId } });
       await prisma.store.deleteMany({ where: { id: createdStoreId } });
     }
     if (createdProfileId) {

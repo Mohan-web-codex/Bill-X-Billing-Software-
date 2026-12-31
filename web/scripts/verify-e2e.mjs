@@ -76,6 +76,8 @@ async function main() {
   const pageErrors = [];
   const server5xx = [];
   const hydrationWarnings = [];
+  const apiTimings = [];
+  let expectIntentional404 = false;
 
   const attachObservers = (page) => {
     page.on('console', (msg) => {
@@ -88,6 +90,9 @@ async function main() {
         if (/Failed to load resource: the server responded with a status of 40[013]/i.test(text)) {
           return;
         }
+        if (expectIntentional404 && /status of 404/i.test(text)) {
+          return;
+        }
         consoleErrors.push(text);
       }
     });
@@ -95,6 +100,14 @@ async function main() {
       pageErrors.push(err.message);
     });
     page.on('response', (res) => {
+      const url = res.url();
+      if (url.startsWith(BACKEND_URL)) {
+        const xrt = res.headers()['x-response-time'];
+        if (xrt) {
+          const parsedUrl = new URL(url);
+          apiTimings.push(`${res.request().method()} ${parsedUrl.pathname} -> ${res.status()} (${xrt})`);
+        }
+      }
       if (res.status() >= 500) {
         server5xx.push(`${res.status()} ${res.url()}`);
       }
@@ -111,6 +124,7 @@ async function main() {
 
     // 1. Public routes + 404 check across Desktop (1440x900), Tablet (1024x768), and Mobile (390x844)
     for (const route of ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/non-existent-route']) {
+      expectIntentional404 = route === '/non-existent-route';
       for (const vp of [
         { width: 1440, height: 900, label: '1440x900' },
         { width: 1024, height: 768, label: '1024x768' },
@@ -119,12 +133,16 @@ async function main() {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         if (vp.label === '1440x900') {
           await page.goto(`${WEB_URL}${route}`, { waitUntil: 'networkidle' });
+          if (expectIntentional404) {
+            await page.waitForSelector('text=404 • Route Not Found', { timeout: 5000 });
+          }
         } else {
           await page.waitForTimeout(150);
         }
         await assertNoHorizontalOverflow(page, route, vp.label);
       }
     }
+    expectIntentional404 = false;
     await page.setViewportSize({ width: 1440, height: 900 });
     console.log('[PASS] Public routes + 404 verified at 1440x900, 1024x768, and 390x844');
 
@@ -287,8 +305,8 @@ async function main() {
     await page.waitForSelector('text=GST & Tax Breakup', { timeout: 15000 });
     await page.click('button:has-text("IGST")');
     await page.click('button:has-text("CGST+SGST")');
-    await page.click('button:has-text("Partial Return")');
-    const retModal = page.locator('[role="dialog"]');
+    await page.locator('[role="dialog"] button:has-text("Partial Return")').click();
+    const retModal = page.locator('[role="dialog"]').last();
     await retModal.locator('input[type="number"]').first().fill('1');
     await retModal.locator('input').nth(2).fill('E2E damaged packet');
     await retModal.locator('input[type="password"]').fill('2580');
@@ -298,8 +316,8 @@ async function main() {
     // Click 2nd invoice (Cash 1x) -> Void Invoice
     await page.locator('button:has-text("E2E Basmati Rice 1kg")').nth(1).click();
     await page.waitForSelector('text=GST & Tax Breakup', { timeout: 15000 });
-    await page.click('button:has-text("Void Invoice (PIN)")');
-    const voidModal = page.locator('[role="dialog"]');
+    await page.locator('[role="dialog"] button:has-text("Void Invoice (PIN)")').click();
+    const voidModal = page.locator('[role="dialog"]').last();
     await voidModal.locator('input').nth(0).fill('E2E audit void');
     await voidModal.locator('input').nth(1).fill('2580');
     await voidModal.locator('button[type="submit"]').click();
@@ -381,6 +399,10 @@ async function main() {
     assert.equal(pageErrors.length, 0, `Uncaught page errors found:\n${pageErrors.join('\n')}`);
     assert.equal(server5xx.length, 0, `5xx responses found:\n${server5xx.join('\n')}`);
 
+    console.log('\nSample Live Backend Response Times (X-Response-Time):');
+    for (const line of apiTimings.slice(-16)) {
+      console.log(`  ${line}`);
+    }
     console.log('\n=== E2E VERIFICATION PASSED (0 console errors, 0 hydration warnings, 0 5xx) ===');
   } finally {
     await browser.close();
