@@ -600,6 +600,17 @@ export const opsApi = {
     customerId: string,
     body: { amountPaise: number; type: 'DEBIT' | 'PAYMENT'; note: string },
   ) => apiFetch(`/api/customers/${customerId}/khata`, { method: 'POST', body: JSON.stringify(body) }),
+  getCustomerKhata: (customerId: string) =>
+    apiFetch<{
+      customer: Record<string, unknown>;
+      entries: Array<{
+        id: string;
+        amountPaise: number;
+        type: 'DEBIT' | 'PAYMENT';
+        note: string;
+        createdAt: string;
+      }>;
+    }>(`/api/customers/${customerId}/khata`),
 };
 
 export const syncApi = {

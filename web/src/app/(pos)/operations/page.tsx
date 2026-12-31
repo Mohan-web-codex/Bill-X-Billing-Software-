@@ -5,9 +5,11 @@ import {
   BookOpen,
   CheckCircle2,
   Clock3,
+  FileText,
   IndianRupee,
   Loader2,
   Plus,
+  Printer,
   Receipt,
   UserPlus,
 } from 'lucide-react';
@@ -92,6 +94,18 @@ export default function OperationsPage() {
     customer: CustomerView | null;
     type: 'DEBIT' | 'PAYMENT';
   }>({ open: false, customer: null, type: 'PAYMENT' });
+  const [statementModal, setStatementModal] = useState<{
+    open: boolean;
+    customer: CustomerView | null;
+    loading: boolean;
+    entries: Array<{
+      id: string;
+      amountPaise: number;
+      type: 'DEBIT' | 'PAYMENT';
+      note: string;
+      createdAt: string;
+    }>;
+  }>({ open: false, customer: null, loading: false, entries: [] });
   const [khataAmountRupees, setKhataAmountRupees] = useState('');
   const [khataNote, setKhataNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -263,6 +277,69 @@ export default function OperationsPage() {
     }
   }
 
+  async function openCustomerStatement(cust: CustomerView) {
+    setStatementModal({
+      open: true,
+      customer: cust,
+      loading: true,
+      entries: cust.khataEntries ?? [],
+    });
+    if (isStandalone) {
+      setStatementModal((s) => ({ ...s, loading: false }));
+      return;
+    }
+    try {
+      const res = await opsApi.getCustomerKhata(cust.id);
+      setStatementModal({
+        open: true,
+        customer: cust,
+        loading: false,
+        entries: res.entries,
+      });
+    } catch {
+      setStatementModal((s) => ({ ...s, loading: false }));
+    }
+  }
+
+  function printZReportReceipt(report: ShiftView) {
+    if (typeof window === 'undefined') return;
+    const variance =
+      report.variancePaise ?? (report.countedCashPaise ?? 0) - report.expectedCashPaise;
+    const win = window.open('', '_blank', 'width=420,height=640');
+    if (!win) return;
+    const safeStore = (store?.name || 'Billix Store').replace(/[<>&"]/g, '');
+    win.document.open();
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>Z-Report</title>
+<style>
+  @page { size: 80mm auto; margin: 4mm; }
+  body { font-family: ui-monospace, monospace; width: 74mm; margin: 0 auto; font-size: 11px; color: #111; }
+  .center { text-align: center; }
+  .line { border-top: 1px dashed #333; margin: 8px 0; }
+  .row { display: flex; justify-content: space-between; margin: 3px 0; }
+  .bold { font-weight: bold; }
+</style></head><body>
+  <div class="center bold" style="font-size:14px">${safeStore}</div>
+  <div class="center">END-OF-SHIFT Z-REPORT</div>
+  <div class="line"></div>
+  <div class="row"><span>Opened:</span><span>${new Date(report.openedAt).toLocaleString('en-IN')}</span></div>
+  ${report.closedAt ? `<div class="row"><span>Closed:</span><span>${new Date(report.closedAt).toLocaleString('en-IN')}</span></div>` : ''}
+  <div class="line"></div>
+  <div class="row"><span>Opening Float</span><span>${formatINR(report.openingCashPaise)}</span></div>
+  <div class="row"><span>Cash Sales</span><span>${formatINR(report.cashSalesPaise ?? 0)}</span></div>
+  <div class="row"><span>QR (Online) Sales</span><span>${formatINR(report.qrSalesPaise ?? 0)}</span></div>
+  <div class="row"><span>Petty Cash Out</span><span>-${formatINR(report.pettyCashTotalPaise ?? 0)}</span></div>
+  <div class="line"></div>
+  <div class="row bold"><span>Expected Cash</span><span>${formatINR(report.expectedCashPaise)}</span></div>
+  <div class="row bold"><span>Counted Cash</span><span>${formatINR(report.countedCashPaise ?? 0)}</span></div>
+  <div class="row bold"><span>Variance</span><span>${formatINR(variance)}</span></div>
+  <div class="line"></div>
+  <div class="center" style="font-size:10px">Generated via Bill-X (Billix) POS</div>
+</body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 200);
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -353,26 +430,46 @@ export default function OperationsPage() {
                     </div>
                   </div>
 
-                  <form onSubmit={handleAddPettyCash} className="flex flex-wrap gap-2 pt-2">
-                    <Input
-                      required
-                      type="number"
-                      step="0.01"
-                      placeholder="Petty Cash ₹"
-                      value={pettyRupees}
-                      onChange={(e) => setPettyRupees(e.target.value)}
-                      className="w-36"
-                    />
-                    <Input
-                      required
-                      placeholder="Expense note (tea, bags, etc.)"
-                      value={pettyNote}
-                      onChange={(e) => setPettyNote(e.target.value)}
-                      className="flex-1"
-                    />
-                    <Button type="submit" variant="outline" disabled={submitting}>
-                      <Plus className="mr-1 h-4 w-4" /> Log Expense
-                    </Button>
+                  <form onSubmit={handleAddPettyCash} className="space-y-2 pt-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {['Tea & Snacks', 'Carry Bags', 'Courier / Delivery', 'Cleaning', 'Misc'].map(
+                        (preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setPettyNote(preset)}
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                              pettyNote === preset
+                                ? 'border-[#344ABF] bg-[#E9EDFC] text-[#344ABF]'
+                                : 'border-[#E4E7F1] bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Input
+                        required
+                        type="number"
+                        step="0.01"
+                        placeholder="Petty Cash ₹"
+                        value={pettyRupees}
+                        onChange={(e) => setPettyRupees(e.target.value)}
+                        className="w-36"
+                      />
+                      <Input
+                        required
+                        placeholder="Expense note (tea, bags, etc.)"
+                        value={pettyNote}
+                        onChange={(e) => setPettyNote(e.target.value)}
+                        className="flex-1"
+                      />
+                      <Button type="submit" variant="outline" disabled={submitting}>
+                        <Plus className="mr-1 h-4 w-4" /> Log Expense
+                      </Button>
+                    </div>
                   </form>
                 </CardContent>
               </Card>
@@ -416,9 +513,11 @@ export default function OperationsPage() {
                 {shiftHistory.map((s) => {
                   const variance = (s.countedCashPaise ?? 0) - s.expectedCashPaise;
                   return (
-                    <div
+                    <button
                       key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F6FA] px-4 py-3 text-xs"
+                      type="button"
+                      onClick={() => setZReportModal(s)}
+                      className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F6FA] px-4 py-3 text-left text-xs transition-colors hover:bg-[#EAECF5]"
                     >
                       <div>
                         <p className="font-semibold text-slate-900">
@@ -449,7 +548,7 @@ export default function OperationsPage() {
                               : `Short ${formatINR(variance)}`}
                         </Badge>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </CardContent>
@@ -494,25 +593,35 @@ export default function OperationsPage() {
                     </div>
                   </div>
 
-                  {!isStandalone && (
-                    <div className="mt-4 grid grid-cols-2 gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setKhataModal({ open: true, customer: c, type: 'DEBIT' })}
-                        className="rounded-xl text-xs"
-                      >
-                        <IndianRupee className="mr-1 h-3.5 w-3.5 text-amber-600" /> Add Credit Due
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => setKhataModal({ open: true, customer: c, type: 'PAYMENT' })}
-                        className="rounded-xl bg-[#344ABF] text-xs"
-                      >
-                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Record Payment
-                      </Button>
-                    </div>
-                  )}
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void openCustomerStatement(c)}
+                      className="rounded-xl text-xs"
+                    >
+                      <FileText className="mr-1 h-3.5 w-3.5 text-slate-600" /> Statement
+                    </Button>
+                    {!isStandalone && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setKhataModal({ open: true, customer: c, type: 'DEBIT' })}
+                          className="rounded-xl text-xs"
+                        >
+                          <IndianRupee className="mr-1 h-3.5 w-3.5 text-amber-600" /> Add Due
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setKhataModal({ open: true, customer: c, type: 'PAYMENT' })}
+                          className="rounded-xl bg-[#344ABF] text-xs"
+                        >
+                          <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Payment
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             ))}
@@ -527,35 +636,117 @@ export default function OperationsPage() {
             <DialogTitle>End-of-Shift Z-Report</DialogTitle>
           </DialogHeader>
           {zReportModal && (
-            <div className="space-y-2 rounded-xl bg-slate-50 p-4 font-mono text-xs">
-              <div className="flex justify-between">
-                <span>Opening Float</span>
-                <span>{formatINR(zReportModal.openingCashPaise)}</span>
+            <div className="space-y-3">
+              <div className="space-y-2 rounded-xl bg-slate-50 p-4 font-mono text-xs tabular-nums">
+                <div className="flex justify-between">
+                  <span>Opening Float</span>
+                  <span>{formatINR(zReportModal.openingCashPaise)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Cash Sales</span>
+                  <span>{formatINR(zReportModal.cashSalesPaise ?? 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>QR Sales</span>
+                  <span>{formatINR(zReportModal.qrSalesPaise ?? 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Petty Cash Out</span>
+                  <span>-{formatINR(zReportModal.pettyCashTotalPaise ?? 0)}</span>
+                </div>
+                <div className="flex justify-between border-t pt-2 font-bold">
+                  <span>Expected Cash</span>
+                  <span>{formatINR(zReportModal.expectedCashPaise)}</span>
+                </div>
+                <div className="flex justify-between font-bold">
+                  <span>Counted Cash</span>
+                  <span>{formatINR(zReportModal.countedCashPaise ?? 0)}</span>
+                </div>
+                <div className="flex justify-between border-t pt-2 font-bold">
+                  <span>Variance</span>
+                  <span>
+                    {formatINR(
+                      zReportModal.variancePaise ??
+                        (zReportModal.countedCashPaise ?? 0) - zReportModal.expectedCashPaise,
+                    )}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>Cash Sales</span>
-                <span>{formatINR(zReportModal.cashSalesPaise ?? 0)}</span>
+              <Button
+                type="button"
+                onClick={() => printZReportReceipt(zReportModal)}
+                className="w-full rounded-xl bg-[#222026] text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Printer className="mr-1.5 h-3.5 w-3.5" /> Print Z-Report Summary
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Customer Khata Statement Modal */}
+      <Dialog
+        open={statementModal.open}
+        onOpenChange={(open) => setStatementModal((s) => ({ ...s, open }))}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Khata Statement — {statementModal.customer?.name}</DialogTitle>
+          </DialogHeader>
+          {statementModal.customer && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between rounded-xl bg-[#F5F6FA] px-4 py-3 text-xs">
+                <div>
+                  <p className="text-slate-500">Current Balance</p>
+                  <p className="font-mono text-base font-bold tabular-nums text-slate-900">
+                    {formatINR(statementModal.customer.creditBalancePaise)}
+                  </p>
+                </div>
+                <span className="font-mono text-slate-500">{statementModal.customer.phone}</span>
               </div>
-              <div className="flex justify-between">
-                <span>QR Sales</span>
-                <span>{formatINR(zReportModal.qrSalesPaise ?? 0)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Petty Cash Out</span>
-                <span>-{formatINR(zReportModal.pettyCashTotalPaise ?? 0)}</span>
-              </div>
-              <div className="flex justify-between border-t pt-2 font-bold">
-                <span>Expected Cash</span>
-                <span>{formatINR(zReportModal.expectedCashPaise)}</span>
-              </div>
-              <div className="flex justify-between font-bold">
-                <span>Counted Cash</span>
-                <span>{formatINR(zReportModal.countedCashPaise ?? 0)}</span>
-              </div>
-              <div className="flex justify-between border-t pt-2 font-bold">
-                <span>Variance</span>
-                <span>{formatINR(zReportModal.variancePaise ?? 0)}</span>
-              </div>
+
+              {statementModal.loading ? (
+                <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+              ) : statementModal.entries.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  No Khata credit or payment entries recorded yet.
+                </p>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {statementModal.entries.map((e) => (
+                    <div
+                      key={e.id}
+                      className="flex items-center justify-between rounded-xl border border-[#E4E7F1] bg-white px-3 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            className={
+                              e.type === 'DEBIT'
+                                ? 'bg-amber-50 text-amber-800 hover:bg-amber-50'
+                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-50'
+                            }
+                          >
+                            {e.type === 'DEBIT' ? 'DUE +' : 'PAID -'}
+                          </Badge>
+                          <span className="truncate font-medium text-slate-800">{e.note}</span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-slate-400">
+                          {new Date(e.createdAt).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono font-bold tabular-nums ${
+                          e.type === 'DEBIT' ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {e.type === 'DEBIT' ? '+' : '-'}
+                        {formatINR(e.amountPaise)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
