@@ -1,7 +1,5 @@
 'use client';
 
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { formatINR } from '@billix/shared';
 import type { AnalyticsOverviewResponse } from './api';
 
@@ -9,13 +7,17 @@ function pdfMoney(paise: number): string {
   return `Rs. ${formatINR(paise, { symbol: false })}`;
 }
 
-export function exportAnalyticsPdf(params: {
+export async function exportAnalyticsPdf(params: {
   storeName: string;
   storeAddress?: string;
   gstin?: string | null;
   analytics: AnalyticsOverviewResponse;
 }) {
   const { storeName, storeAddress, gstin, analytics } = params;
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   doc.setFillColor(34, 32, 38);

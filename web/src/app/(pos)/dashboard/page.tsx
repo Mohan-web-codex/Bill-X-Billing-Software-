@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -14,18 +15,6 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { formatINR } from '@billix/shared';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +28,30 @@ import { posDb } from '@/lib/db';
 import { useI18n } from '@/lib/i18n';
 import { exportAnalyticsPdf } from '@/lib/pdf-report';
 import { cn } from '@/lib/utils';
+
+const SalesAnalyticsChart = dynamic(
+  () => import('@/components/analytics/AnalyticsCharts').then((m) => m.SalesAnalyticsChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-full w-full animate-pulse rounded-2xl bg-[#F5F6FA]" />,
+  },
+);
+
+const PaymentSplitDonutChart = dynamic(
+  () => import('@/components/analytics/AnalyticsCharts').then((m) => m.PaymentSplitDonutChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-full w-full animate-pulse rounded-2xl bg-[#F5F6FA]" />,
+  },
+);
+
+const PeakHoursChart = dynamic(
+  () => import('@/components/analytics/AnalyticsCharts').then((m) => m.PeakHoursChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-full w-full animate-pulse rounded-2xl bg-[#F5F6FA]" />,
+  },
+);
 
 function currentMonthStr(): string {
   const d = new Date();
@@ -281,12 +294,12 @@ export default function DashboardPage() {
     [data],
   );
 
-  function handleExportPdf() {
+  async function handleExportPdf() {
     if (!data || !store) {
       toast.info('No analytics data ready to export');
       return;
     }
-    exportAnalyticsPdf({
+    await exportAnalyticsPdf({
       storeName: store.name,
       storeAddress: store.address,
       gstin: store.gstin,
@@ -543,40 +556,7 @@ export default function DashboardPage() {
                 className="h-full border-none bg-[#F5F6FA]/60 py-6"
               />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={trendChartData}>
-                  <defs>
-                    <linearGradient id="billixSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#877FC1" stopOpacity={1} />
-                      <stop offset="100%" stopColor="#DBD3F5" stopOpacity={0.85} />
-                    </linearGradient>
-                    <linearGradient id="billixProfitGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#344ABF" stopOpacity={0.9} />
-                      <stop offset="100%" stopColor="#344ABF" stopOpacity={0.35} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    cursor={{ fill: '#F5F6FA' }}
-                    contentStyle={{
-                      backgroundColor: '#222026',
-                      border: 'none',
-                      borderRadius: '14px',
-                      color: '#fff',
-                      fontSize: '12px',
-                      boxShadow: '0 10px 25px rgba(0,0,0,0.2)',
-                    }}
-                    formatter={(val: number, name: string) => [
-                      `₹${val.toLocaleString('en-IN')}`,
-                      name,
-                    ]}
-                  />
-                  <Bar dataKey="salesRupees" name="Sales" fill="url(#billixSalesGrad)" radius={[8, 8, 0, 0]} />
-                  <Bar dataKey="profitRupees" name="Profit" fill="url(#billixProfitGrad)" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              <SalesAnalyticsChart data={trendChartData} />
             )}
           </CardContent>
         </Card>
@@ -588,31 +568,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="flex flex-col items-center">
             <div className="h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donutData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={52}
-                    outerRadius={76}
-                    paddingAngle={4}
-                  >
-                    <Cell fill="#222026" />
-                    <Cell fill="#877FC1" />
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#222026',
-                      border: 'none',
-                      borderRadius: '12px',
-                      color: '#fff',
-                      fontSize: '12px',
-                    }}
-                    formatter={(val: number) => `₹${val.toLocaleString('en-IN')}`}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <PaymentSplitDonutChart data={donutData} />
             </div>
             <div className="mt-2 grid w-full grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
               <div className="rounded-xl bg-[#F5F6FA] p-3">
@@ -733,24 +689,9 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="h-36">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={(data?.peakHours ?? []).filter((h) => h.hour >= 7 && h.hour <= 22)}
-                >
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    formatter={(val: number) => [`${val} order(s)`, 'Orders']}
-                    contentStyle={{
-                      backgroundColor: '#222026',
-                      border: 'none',
-                      borderRadius: '10px',
-                      color: '#fff',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="orders" fill="#344ABF" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              <PeakHoursChart
+                data={(data?.peakHours ?? []).filter((h) => h.hour >= 7 && h.hour <= 22)}
+              />
             </div>
 
             <div className="border-t border-slate-100 pt-3">

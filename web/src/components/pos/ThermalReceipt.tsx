@@ -1,8 +1,6 @@
 'use client';
 
 import React from 'react';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   BILL_LABELS,
   formatBilingualReceipt,
@@ -318,10 +316,14 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function downloadInvoicePdf(
+export async function downloadInvoicePdf(
   invoice: PrintableInvoiceData,
   store: Pick<StoreDTO, 'name' | 'address' | 'phone' | 'gstin'>,
 ) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.setFontSize(16);
   doc.text(store.name, 14, 18);

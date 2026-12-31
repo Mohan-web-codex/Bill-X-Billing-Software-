@@ -183,6 +183,19 @@ class BillixPosDatabase extends Dexie {
       pairedDevices: 'printerId, storeId, connectionType',
       syncMeta: 'key',
     });
+    this.version(4).stores({
+      categories: 'id, storeId, name',
+      products:
+        'id, storeId, [storeId+isActive], [storeId+categoryId], [storeId+barcode], [storeId+sku], categoryId, sku, barcode, name, isActive',
+      customers: 'id, storeId, name, phone',
+      heldCarts: 'id, storeId, terminalId, updatedAt',
+      offlineInvoices: 'idempotencyKey, storeId, [storeId+syncStatus], syncStatus, createdAt, nextRetryAt',
+      invoicesCache: 'id, storeId, invoiceNumber, createdAt',
+      printers: 'id, storeId, [storeId+isDefault], isDefault, connectionType',
+      receiptTemplates: 'id, storeId, [storeId+isDefault], isDefault, language',
+      pairedDevices: 'printerId, storeId, connectionType',
+      syncMeta: 'key',
+    });
   }
 }
 
@@ -227,11 +240,13 @@ export async function searchLocalProducts(
   categoryId?: string,
 ): Promise<LocalProduct[]> {
   const q = searchQuery.trim().toLowerCase();
-  const all = await posDb.products.where('storeId').equals(storeId).toArray();
+  const baseRows =
+    categoryId && categoryId !== 'all'
+      ? await posDb.products.where('[storeId+categoryId]').equals([storeId, categoryId]).toArray()
+      : await posDb.products.where('storeId').equals(storeId).toArray();
 
-  return all.filter((p) => {
+  return baseRows.filter((p) => {
     if (!p.isActive) return false;
-    if (categoryId && categoryId !== 'all' && p.categoryId !== categoryId) return false;
     if (!q) return true;
     return (
       p.name.toLowerCase().includes(q) ||
@@ -245,8 +260,21 @@ export async function findLocalProductByBarcode(
   storeId: string,
   code: string,
 ): Promise<LocalProduct | undefined> {
-  const clean = code.trim().toLowerCase();
-  if (!clean) return undefined;
+  const trimmed = code.trim();
+  if (!trimmed) return undefined;
+  const upper = trimmed.toUpperCase();
+  const exactBarcode = await posDb.products
+    .where('[storeId+barcode]')
+    .equals([storeId, trimmed])
+    .first();
+  if (exactBarcode && exactBarcode.isActive) return exactBarcode;
+  const exactSku = await posDb.products
+    .where('[storeId+sku]')
+    .equals([storeId, upper])
+    .first();
+  if (exactSku && exactSku.isActive) return exactSku;
+
+  const clean = trimmed.toLowerCase();
   const all = await posDb.products.where('storeId').equals(storeId).toArray();
   return all.find(
     (p) =>
