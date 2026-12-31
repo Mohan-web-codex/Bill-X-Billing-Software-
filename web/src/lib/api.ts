@@ -469,6 +469,7 @@ export const inventoryApi = {
     name: string;
     unitType: UnitType;
     allowDecimalQty: boolean;
+    boxToUnitFactor?: number | null;
     costPricePaise: number;
     sellingPricePaise: number;
     mrpPaise: number;

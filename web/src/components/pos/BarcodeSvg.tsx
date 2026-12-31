@@ -35,9 +35,10 @@ export function BarcodeSvg({ value, height = 44 }: { value: string; height?: num
 
   return (
     <svg
-      viewBox={`0 0 ${totalUnits} ${height}`}
-      className="h-12 w-full max-w-[220px]"
+      viewBox={`-4 0 ${totalUnits + 8} ${height}`}
+      className="h-12 w-full max-w-[220px] bg-white"
       preserveAspectRatio="none"
+      shapeRendering="crispEdges"
       aria-label={`Barcode ${value}`}
     >
       {rects.map((r, idx) => (

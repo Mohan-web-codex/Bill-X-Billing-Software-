@@ -135,6 +135,10 @@ function InventoryContent() {
   const [formTaxBps, setFormTaxBps] = useState('500');
   const [formHsn, setFormHsn] = useState('1006');
   const [formBatch, setFormBatch] = useState('');
+  const [formExpiryDate, setFormExpiryDate] = useState('');
+  const [formBoxToUnit, setFormBoxToUnit] = useState('');
+  const [stockBoxes, setStockBoxes] = useState('');
+  const [stockBoxFactor, setStockBoxFactor] = useState('');
   const [formLowStockOverride, setFormLowStockOverride] = useState('');
   const [formOpeningQty, setFormOpeningQty] = useState('0');
   useUnsavedChangesWarning(productDialog.open && Boolean(formName.trim() || formSku.trim()));
@@ -196,6 +200,8 @@ function InventoryContent() {
     setFormTaxBps('500');
     setFormHsn('1006');
     setFormBatch('');
+    setFormExpiryDate('');
+    setFormBoxToUnit('');
     setFormLowStockOverride('');
     setFormOpeningQty('0');
     setProductFieldErrors({});
@@ -216,6 +222,8 @@ function InventoryContent() {
     setFormTaxBps(String(prod.taxRateBps));
     setFormHsn(prod.hsnCode);
     setFormBatch(prod.batchNo ?? '');
+    setFormExpiryDate(prod.expiryDate ? prod.expiryDate.slice(0, 10) : '');
+    setFormBoxToUnit(prod.boxToUnitFactor ? String(prod.boxToUnitFactor) : '');
     setFormLowStockOverride(
       prod.lowStockThresholdOverride !== null ? String(prod.lowStockThresholdOverride) : '',
     );
@@ -260,6 +268,11 @@ function InventoryContent() {
       ? Number.parseInt(formLowStockOverride, 10)
       : null;
 
+    const boxFactorNum = formBoxToUnit.trim() ? Number.parseInt(formBoxToUnit, 10) : null;
+    const expiryIso = formExpiryDate.trim()
+      ? new Date(`${formExpiryDate.trim()}T00:00:00.000Z`).toISOString()
+      : null;
+
     const payload = {
       storeId: store.id,
       categoryId: formCategoryId,
@@ -268,12 +281,14 @@ function InventoryContent() {
       name: formName.trim(),
       unitType: formUnitType,
       allowDecimalQty: formAllowDecimal,
+      boxToUnitFactor: boxFactorNum && Number.isFinite(boxFactorNum) && boxFactorNum > 1 ? boxFactorNum : null,
       costPricePaise,
       sellingPricePaise,
       mrpPaise,
       taxRateBps: Number(formTaxBps),
       hsnCode: formHsn.trim(),
       batchNo: formBatch.trim() || null,
+      expiryDate: expiryIso,
       lowStockThresholdOverride: overrideVal,
     };
 
@@ -303,14 +318,14 @@ function InventoryContent() {
           name: formName.trim(),
           unitType: formUnitType,
           allowDecimalQty: formAllowDecimal,
-          boxToUnitFactor: null,
+          boxToUnitFactor: payload.boxToUnitFactor,
           costPricePaise,
           sellingPricePaise,
           mrpPaise,
           taxRateBps: Number(formTaxBps),
           hsnCode: formHsn.trim(),
           batchNo: formBatch.trim() || null,
-          expiryDate: null,
+          expiryDate: expiryIso,
           lowStockThresholdOverride: overrideVal,
           effectiveLowStockThreshold: overrideVal ?? cat?.lowStockThreshold ?? 10,
           currentStockQty: productDialog.editing ? productDialog.editing.currentStockQty : opening,
@@ -325,12 +340,14 @@ function InventoryContent() {
           name: formName.trim(),
           unitType: formUnitType,
           allowDecimalQty: formAllowDecimal,
+          boxToUnitFactor: payload.boxToUnitFactor,
           costPricePaise,
           sellingPricePaise,
           mrpPaise,
           taxRateBps: Number(formTaxBps),
           hsnCode: formHsn.trim(),
           batchNo: formBatch.trim() || null,
+          expiryDate: expiryIso,
           lowStockThresholdOverride: overrideVal,
         });
       } else {
@@ -342,12 +359,14 @@ function InventoryContent() {
           name: formName.trim(),
           unitType: formUnitType,
           allowDecimalQty: formAllowDecimal,
+          boxToUnitFactor: payload.boxToUnitFactor,
           costPricePaise,
           sellingPricePaise,
           mrpPaise,
           taxRateBps: Number(formTaxBps),
           hsnCode: formHsn.trim(),
           batchNo: formBatch.trim() || null,
+          expiryDate: expiryIso,
           lowStockThresholdOverride: overrideVal,
           openingStockQty: Number(formOpeningQty || '0'),
         });
@@ -474,6 +493,21 @@ function InventoryContent() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleDownloadCsvTemplate() {
+    const sample = [
+      'sku,barcode,name,category,unitType,costPricePaise,sellingPricePaise,mrpPaise,taxRateBps,hsnCode,openingStockQty',
+      'RICE-1KG,8901234560012,Ponni Boiled Rice 1kg,Staples,kg,5200,6400,7000,500,1006,25',
+      'TEA-250G,8901234560029,Filter Tea Dust 250g,Beverages,pack,9500,12000,13000,500,0902,18',
+    ].join('\n');
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'billix-inventory-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function handleExportCsv() {
@@ -656,6 +690,9 @@ function InventoryContent() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredProducts.map((prod) => {
             const isLow = prod.currentStockQty <= prod.effectiveLowStockThreshold;
+            const daysToExpiry = prod.expiryDate
+              ? Math.ceil((new Date(prod.expiryDate).getTime() - Date.now()) / 86_400_000)
+              : null;
             return (
               <div
                 key={prod.id}
@@ -663,18 +700,32 @@ function InventoryContent() {
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <Badge
-                      variant="secondary"
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                        prod.currentStockQty <= 0
-                          ? 'bg-rose-50 text-rose-700'
-                          : isLow
-                            ? 'bg-amber-50 text-amber-800'
-                            : 'bg-[#E9EDFC] text-[#344ABF]'
-                      }`}
-                    >
-                      Qty: {prod.currentStockQty} {prod.unitType}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge
+                        variant="secondary"
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                          prod.currentStockQty <= 0
+                            ? 'bg-rose-50 text-rose-700'
+                            : isLow
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-[#E9EDFC] text-[#344ABF]'
+                        }`}
+                      >
+                        Qty: {prod.currentStockQty} {prod.unitType}
+                      </Badge>
+                      {daysToExpiry !== null && daysToExpiry <= 30 && (
+                        <Badge
+                          variant="secondary"
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            daysToExpiry <= 0
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {daysToExpiry <= 0 ? 'Expired' : `Exp ${daysToExpiry}d`}
+                        </Badge>
+                      )}
+                    </div>
                     <span className="font-mono text-[10px] font-medium text-slate-400">
                       GST {(prod.taxRateBps / 100).toFixed(0)}%
                     </span>
@@ -712,6 +763,8 @@ function InventoryContent() {
                       title="Stock-In Purchase"
                       onClick={() => {
                         setDeltaQty('10');
+                        setStockBoxes('');
+                        setStockBoxFactor(prod.boxToUnitFactor ? String(prod.boxToUnitFactor) : '');
                         setLedgerNote('Purchase restock');
                         setLedgerActionDialog({ open: true, product: prod, mode: 'PURCHASE' });
                       }}
@@ -998,6 +1051,35 @@ function InventoryContent() {
               <FormFieldError error={productFieldErrors.hsnCode} />
             </div>
             <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Batch No (Optional)</Label>
+              <Input
+                placeholder="e.g. B-2612"
+                value={formBatch}
+                onChange={(e) => setFormBatch(e.target.value)}
+                className="rounded-xl font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Expiry Date (Optional)</Label>
+              <Input
+                type="date"
+                value={formExpiryDate}
+                onChange={(e) => setFormExpiryDate(e.target.value)}
+                className="rounded-xl font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Box-to-Unit Factor</Label>
+              <Input
+                type="number"
+                min={2}
+                placeholder="e.g. 12 pcs/box"
+                value={formBoxToUnit}
+                onChange={(e) => setFormBoxToUnit(e.target.value)}
+                className="rounded-xl font-mono"
+              />
+            </div>
+            <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Low-Stock Override (Optional)</Label>
               <Input
                 type="number"
@@ -1073,6 +1155,46 @@ function InventoryContent() {
             <DialogDescription>{ledgerActionDialog.product?.name}</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleLedgerSubmit} className="space-y-3.5">
+            {ledgerActionDialog.mode === 'PURCHASE' && (
+              <div className="rounded-xl border border-[#E4E7F1] bg-[#F5F6FA] p-3">
+                <p className="text-[11px] font-semibold text-slate-700">
+                  Box-to-Unit Helper (Optional)
+                </p>
+                <div className="mt-1.5 grid grid-cols-3 gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Boxes"
+                    value={stockBoxes}
+                    onChange={(e) => {
+                      const b = e.target.value;
+                      setStockBoxes(b);
+                      const f = Number(stockBoxFactor || '0');
+                      const bNum = Number(b || '0');
+                      if (bNum > 0 && f > 0) setDeltaQty(String(Number((bNum * f).toFixed(3))));
+                    }}
+                    className="h-8 rounded-lg bg-white text-xs font-mono"
+                  />
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Units/Box"
+                    value={stockBoxFactor}
+                    onChange={(e) => {
+                      const f = e.target.value;
+                      setStockBoxFactor(f);
+                      const fNum = Number(f || '0');
+                      const bNum = Number(stockBoxes || '0');
+                      if (bNum > 0 && fNum > 0) setDeltaQty(String(Number((bNum * fNum).toFixed(3))));
+                    }}
+                    className="h-8 rounded-lg bg-white text-xs font-mono"
+                  />
+                  <div className="flex items-center justify-end font-mono text-xs font-bold text-[#344ABF]">
+                    = {deltaQty || '0'} {ledgerActionDialog.product?.unitType}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs">
                 Quantity Delta ({ledgerActionDialog.mode === 'PURCHASE' ? 'positive' : '+/-'})
@@ -1257,7 +1379,18 @@ function InventoryContent() {
       <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
         <DialogContent className="sm:max-w-lg rounded-2xl">
           <DialogHeader>
-            <DialogTitle>Import Products via CSV</DialogTitle>
+            <div className="flex items-center justify-between gap-2 pr-6">
+              <DialogTitle>Import Products via CSV</DialogTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadCsvTemplate}
+                className="h-7 rounded-lg text-[11px]"
+              >
+                <Download className="mr-1 h-3 w-3" /> Sample CSV
+              </Button>
+            </div>
             <DialogDescription>
               Required headers: sku, name, category, sellingPricePaise, costPricePaise, hsnCode
             </DialogDescription>
