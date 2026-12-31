@@ -58,6 +58,11 @@ const EN: Dictionary = {
   'tx.title': 'Transaction History',
   'ops.title': 'Shift Operations & Khata',
   'set.title': 'Store Settings',
+  'set.printers': 'Printers & Hardware',
+  'set.templates': 'Receipt Templates',
+  'set.language': 'App & Bill Language',
+  'set.backup': 'Backup & Audit Log',
+  'status.syncing': 'Syncing...',
 };
 
 const TA: Dictionary = {
@@ -110,6 +115,11 @@ const TA: Dictionary = {
   'tx.title': 'பில் வரலாறு',
   'ops.title': 'ஷிப்ட் & கடன் கணக்கு',
   'set.title': 'கடை அமைப்புகள்',
+  'set.printers': 'அச்சுப்பொறி & சாதனங்கள்',
+  'set.templates': 'ரசீது வார்ப்புருக்கள்',
+  'set.language': 'செயலி & பில் மொழி',
+  'set.backup': 'காப்புப் பிரதி & தணிக்கை',
+  'status.syncing': 'ஒத்திசைக்கிறது...',
 };
 
 const DICTIONARIES: Record<SupportedLanguage, Dictionary> = {

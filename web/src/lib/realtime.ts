@@ -165,10 +165,22 @@ export function subscribeStoreStream<Row extends Record<string, unknown>>(option
 
   void init();
 
+  const handleOnlineReconnect = () => {
+    if (!disposed && !unsubscribeRealtime) {
+      void init();
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnlineReconnect);
+  }
+
   return () => {
     disposed = true;
     clearTimeout(renewTimer);
     stopFallbackPolling();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnlineReconnect);
+    }
     unsubscribeRealtime?.();
   };
 }

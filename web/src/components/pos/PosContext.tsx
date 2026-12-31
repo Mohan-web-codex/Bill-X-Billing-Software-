@@ -100,6 +100,18 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const storeIdRef = useRef<string | undefined>(undefined);
   const initialLoadDoneRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  const postMultiTabMessage = useCallback(
+    (msg: { type: string; value?: string | null }) => {
+      try {
+        channelRef.current?.postMessage(msg);
+      } catch {
+        // ignore unsupported BroadcastChannel environments
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     storeIdRef.current = store?.id;
@@ -112,7 +124,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     setPendingSyncCount(summary.total);
     setFailedSyncCount(summary.failed);
     setLastSyncError(summary.lastError);
-  }, []);
+    postMultiTabMessage({ type: 'PENDING_COUNT' });
+  }, [postMultiTabMessage]);
 
   const refreshPrintConfig = useCallback(async (targetStoreId?: string, standaloneOverride?: boolean) => {
     const sId = targetStoreId || storeIdRef.current;
@@ -149,7 +162,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       if (id) window.localStorage.setItem('billix_active_printer_id', id);
       else window.localStorage.removeItem('billix_active_printer_id');
     }
-  }, []);
+    postMultiTabMessage({ type: 'ACTIVE_PRINTER', value: id });
+  }, [postMultiTabMessage]);
 
   const setActiveTemplateId = useCallback((id: string | null) => {
     setSelectedTemplateId(id);
@@ -157,7 +171,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       if (id) window.localStorage.setItem('billix_active_template_id', id);
       else window.localStorage.removeItem('billix_active_template_id');
     }
-  }, []);
+    postMultiTabMessage({ type: 'ACTIVE_TEMPLATE', value: id });
+  }, [postMultiTabMessage]);
 
   const loadSession = useCallback(async (silent = false) => {
     if (!silent && !initialLoadDoneRef.current) {
@@ -308,6 +323,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         const res = await syncPushOfflineQueue(store.id, terminalId, { forceRetry });
         await refreshPendingCount(store.id);
         setSyncTick((n) => n + 1);
+        postMultiTabMessage({ type: 'SYNC_TICK' });
         if (res.synced > 0) {
           toast.success(`Synced ${res.synced} offline invoice(s)`);
         }
@@ -328,8 +344,40 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         setSyncing(false);
       }
     },
-    [isStandalone, refreshPendingCount, store?.id, syncing, terminalId],
+    [isStandalone, postMultiTabMessage, refreshPendingCount, store?.id, syncing, terminalId],
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('billix_pos_sync');
+    channelRef.current = ch;
+    ch.onmessage = (ev: MessageEvent<{ type?: string; value?: string | null }>) => {
+      const data = ev.data;
+      if (!data?.type) return;
+      if (data.type === 'ACTIVE_PRINTER') {
+        setSelectedPrinterId(data.value ?? null);
+      } else if (data.type === 'ACTIVE_TEMPLATE') {
+        setSelectedTemplateId(data.value ?? null);
+      } else if (data.type === 'PENDING_COUNT') {
+        const sId = storeIdRef.current;
+        if (sId) {
+          void getPendingSyncSummary(sId).then((summary) => {
+            setPendingSyncCount(summary.total);
+            setFailedSyncCount(summary.failed);
+            setLastSyncError(summary.lastError);
+          });
+        }
+      } else if (data.type === 'SYNC_TICK') {
+        setSyncTick((n) => n + 1);
+      } else if (data.type === 'PRINT_CONFIG') {
+        void refreshPrintConfig();
+      }
+    };
+    return () => {
+      channelRef.current = null;
+      ch.close();
+    };
+  }, [refreshPrintConfig]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -424,7 +472,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         templates,
         activeTemplate,
         setActiveTemplateId,
-        refreshPrintConfig: () => refreshPrintConfig(store?.id),
+        refreshPrintConfig: async () => {
+          await refreshPrintConfig(store?.id);
+          postMultiTabMessage({ type: 'PRINT_CONFIG' });
+        },
         terminalId,
         terminalCode,
         isStandalone,

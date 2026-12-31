@@ -506,6 +506,7 @@ export default function SettingsPage() {
       toast.error(err instanceof ApiError ? err.message : 'Backup import failed');
     } finally {
       setSaving(false);
+      e.target.value = '';
     }
   }
 
