@@ -47,10 +47,14 @@ receiptTemplatesRouter.use(requireAuth, requireStore);
 receiptTemplatesRouter.get('/', async (req, res, next) => {
   try {
     const storeId = req.auth!.userProfile.storeId!;
+    const dbStart = performance.now();
     const templates = await prisma.receiptTemplate.findMany({
       where: { storeId },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     });
+    res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    res.vary('Authorization');
     res.status(200).json({ templates: templates.map(formatReceiptTemplate) });
   } catch (err) {
     next(err);

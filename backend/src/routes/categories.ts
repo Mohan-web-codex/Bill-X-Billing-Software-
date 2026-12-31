@@ -14,11 +14,15 @@ categoriesRouter.use(requireAuth, requireStore);
 categoriesRouter.get('/', async (req, res, next) => {
   try {
     const storeId = req.auth!.userProfile.storeId!;
+    const dbStart = performance.now();
     const categories = await prisma.category.findMany({
       where: { storeId },
       include: { _count: { select: { products: true } } },
       orderBy: { name: 'asc' },
     });
+    res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    res.vary('Authorization');
 
     res.status(200).json({
       categories: categories.map((c) => ({

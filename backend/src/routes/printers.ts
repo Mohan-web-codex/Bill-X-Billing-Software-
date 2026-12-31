@@ -105,10 +105,14 @@ printersRouter.use(requireAuth, requireStore);
 printersRouter.get('/', async (req, res, next) => {
   try {
     const storeId = req.auth!.userProfile.storeId!;
+    const dbStart = performance.now();
     const printers = await prisma.printerDevice.findMany({
       where: { storeId },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     });
+    res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    res.vary('Authorization');
     res.status(200).json({ printers: printers.map(formatPrinterDevice) });
   } catch (err) {
     next(err);

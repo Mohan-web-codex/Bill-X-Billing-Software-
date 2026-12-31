@@ -25,6 +25,7 @@ syncRouter.get(
       const { since } = req.query as { since?: string };
       const sinceDate = since ? new Date(since) : null;
       const serverTime = new Date().toISOString();
+      const dbStart = performance.now();
 
       const [
         store,
@@ -78,6 +79,9 @@ syncRouter.get(
         }),
       ]);
 
+      res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.vary('Authorization');
       res.status(200).json({
         serverTime,
         incremental: Boolean(sinceDate),
@@ -222,6 +226,7 @@ syncRouter.post(
         data: { lastSyncedAt: new Date() },
       });
 
+      res.setHeader('Cache-Control', 'private, no-store');
       res.status(200).json({
         serverTime: new Date().toISOString(),
         invoices: invoiceResults,

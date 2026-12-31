@@ -83,6 +83,7 @@ productsRouter.get(
       let stockMap: Map<string, number>;
       let total: number;
 
+      const dbStart = performance.now();
       if (query.lowStockOnly) {
         const [allMatching, fullStockMap] = await Promise.all([
           prisma.product.findMany({
@@ -162,7 +163,9 @@ productsRouter.get(
         };
       });
 
+      res.locals.dbDurMs = Number((performance.now() - dbStart).toFixed(2));
       res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+      res.vary('Authorization');
       res.status(200).json({
         products: items,
         pagination: {
