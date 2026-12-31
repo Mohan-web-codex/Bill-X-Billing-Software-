@@ -11,6 +11,7 @@ const CASHIER_ID = '33333333-3333-4333-8333-333333333333';
 let ownerPinHash = '';
 const profilesByAuthId = new Map<string, Record<string, unknown>>();
 const profilesByEmail = new Map<string, Record<string, unknown>>();
+const securityAuditRows: Array<Record<string, unknown>> = [];
 
 vi.mock('../lib/prisma', () => {
   const prismaMock = {
@@ -120,6 +121,18 @@ vi.mock('../lib/prisma', () => {
         updatedAt: new Date(),
       })),
     },
+    securityAuditLog: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: '77777777-7777-4777-8777-777777777777', createdAt: new Date(), ...data };
+        securityAuditRows.push(row);
+        return row;
+      }),
+      findMany: vi.fn(async ({ where }: { where: { storeId: string } }) =>
+        securityAuditRows
+          .filter((r) => r.storeId === where.storeId)
+          .map((r) => ({ ...r, actor: { name: 'Owner', email: 'owner@test.local', role: UserRole.OWNER } })),
+      ),
+    },
   };
   (prismaMock as Record<string, unknown>).$transaction = vi.fn(
     async (fn: (tx: typeof prismaMock) => Promise<unknown>) => fn(prismaMock),
@@ -128,6 +141,7 @@ vi.mock('../lib/prisma', () => {
 });
 
 import { createApp } from '../app';
+import { resetAllPinLockouts } from '../lib/cache';
 import { setTestTokenVerifier } from '../middleware/auth';
 import { assertStoreOwnedKey, validateAndBuildObjectKey } from '../lib/storage';
 import { sanitizeCsvCell, sanitizeText } from '../utils/sanitize';
@@ -150,6 +164,7 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
   });
 
   beforeEach(() => {
+    resetAllPinLockouts();
     profilesByAuthId.clear();
     profilesByEmail.clear();
 
@@ -334,5 +349,85 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
     expect(res.body.ready).toBe(true);
     expect(res.headers['x-request-id']).toBeTruthy();
     expect(res.headers['x-ratelimit-limit']).toBeTruthy();
+  });
+
+  it('rejects non-JSON payloads with 415 and blocks SVG XSS uploads', async () => {
+    const ctRes = await request(app)
+      .post('/api/auth/verify-pin')
+      .set('Authorization', 'Bearer owner-token')
+      .set('Content-Type', 'text/plain')
+      .send('pin=2580');
+    expect(ctRes.status).toBe(415);
+
+    const svgRes = await request(app)
+      .post('/api/storage/presign-upload')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        folder: 'logos',
+        contentType: 'image/svg+xml',
+        filename: 'evil.svg',
+        sizeBytes: 512,
+      });
+    expect(svgRes.status).toBe(400);
+    expect(() =>
+      validateAndBuildObjectKey(STORE_ID, 'logos', 'image/svg+xml', 512, 'evil.svg'),
+    ).toThrow();
+  });
+
+  it('locks Manager PIN verification with 423 after 5 failed attempts and records SecurityAuditLog', async () => {
+    for (let i = 0; i < 4; i++) {
+      const failRes = await request(app)
+        .post('/api/auth/verify-pin')
+        .set('Authorization', 'Bearer owner-token')
+        .send({ pin: '0000' });
+      expect(failRes.status).toBe(403);
+    }
+
+    const lockTriggerRes = await request(app)
+      .post('/api/auth/verify-pin')
+      .set('Authorization', 'Bearer owner-token')
+      .send({ pin: '0000' });
+    expect([403, 423]).toContain(lockTriggerRes.status);
+
+    const blockedRes = await request(app)
+      .post('/api/auth/verify-pin')
+      .set('Authorization', 'Bearer owner-token')
+      .send({ pin: '2580' });
+    expect(blockedRes.status).toBe(423);
+    expect(blockedRes.body.error).toBe('MANAGER_PIN_LOCKED');
+
+    const auditOwnerRes = await request(app)
+      .get('/api/settings/audit-logs')
+      .set('Authorization', 'Bearer owner-token');
+    expect(auditOwnerRes.status).toBe(200);
+    expect(auditOwnerRes.body.logs.length).toBeGreaterThanOrEqual(1);
+
+    const auditCashierRes = await request(app)
+      .get('/api/settings/audit-logs')
+      .set('Authorization', 'Bearer cashier-token');
+    expect(auditCashierRes.status).toBe(403);
+  });
+
+  it('blocks cross-store held-cart injection with 403 FORBIDDEN_STORE_ACCESS', async () => {
+    const res = await request(app)
+      .post('/api/held-carts')
+      .set('Authorization', 'Bearer owner-token')
+      .send({
+        storeId: OTHER_STORE_ID,
+        terminalId: '66666666-6666-4666-8666-666666666666',
+        label: 'Hijacked Hold',
+        items: [
+          {
+            productId: '55555555-5555-4555-8555-555555555555',
+            sku: 'RICE-1KG',
+            name: 'Rice',
+            unitPricePaise: 10000,
+            taxRateBps: 500,
+            quantity: '1',
+          },
+        ],
+      });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('FORBIDDEN_STORE_ACCESS');
   });
 });
