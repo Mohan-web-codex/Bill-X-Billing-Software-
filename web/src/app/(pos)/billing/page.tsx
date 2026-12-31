@@ -299,6 +299,18 @@ export default function BillingPage() {
     [isStandalone, loadCatalogAndHeld, store?.id],
   );
 
+  const handleDeleteHeldCart = useCallback(
+    async (heldId: string) => {
+      await posDb.heldCarts.delete(heldId);
+      if (!isStandalone && typeof navigator !== 'undefined' && navigator.onLine) {
+        await billingApi.deleteHeldCart(heldId).catch(() => undefined);
+      }
+      await loadCatalogAndHeld();
+      toast.success('Held bill discarded');
+    },
+    [isStandalone, loadCatalogAndHeld],
+  );
+
   const finalizeCheckout = useCallback(
     async (paymentMode: 'CASH' | 'QR_ONLINE') => {
       if (!store || !cartTotals || cart.length === 0) {
@@ -636,22 +648,33 @@ export default function BillingPage() {
                   heldCarts.map((hc) => (
                     <div
                       key={hc.id}
-                      className="flex items-center justify-between rounded-2xl border border-slate-200 p-4"
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-[#E4E7F1] bg-[#FCFCFE] p-4"
                     >
-                      <div>
-                        <p className="font-semibold text-slate-900">{hc.label}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-slate-900">{hc.label}</p>
                         <p className="text-xs text-slate-500">
                           {hc.itemsJson.length} item(s) •{' '}
                           {new Date(hc.updatedAt).toLocaleTimeString('en-IN')}
                         </p>
                       </div>
-                      <Button
-                        size="sm"
-                        onClick={() => void handleResumeHeldCart(hc)}
-                        className="rounded-xl bg-[#344ABF] text-white hover:bg-[#2a3ca6]"
-                      >
-                        Resume
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          onClick={() => void handleResumeHeldCart(hc)}
+                          className="rounded-xl bg-[#344ABF] text-white hover:bg-[#2a3ca6]"
+                        >
+                          Resume
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Delete held bill ${hc.label}`}
+                          onClick={() => void handleDeleteHeldCart(hc.id)}
+                          className="rounded-xl px-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))
                 )}
@@ -915,6 +938,14 @@ export default function BillingPage() {
                         aria-label={`Quantity for ${item.product.name}`}
                         value={item.quantityStr}
                         onChange={(e) => updateCartQty(item.product.id, e.target.value)}
+                        onBlur={() => {
+                          const parsed = Number(item.quantityStr);
+                          if (!Number.isFinite(parsed) || parsed <= 0) {
+                            updateCartQty(item.product.id, '1');
+                          } else {
+                            updateCartQty(item.product.id, String(Number(parsed.toFixed(3))));
+                          }
+                        }}
                         className="h-8 w-20 rounded-lg bg-white text-center font-mono text-xs tabular-nums"
                       />
                     ) : (

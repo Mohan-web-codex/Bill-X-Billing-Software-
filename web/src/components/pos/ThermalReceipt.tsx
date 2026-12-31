@@ -221,7 +221,7 @@ export function printFormattedReceipt(receipt: FormattedReceipt) {
     @media print {
       html, body { width: ${mmWidth}; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
-    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: ${mmWidth}; margin: 0 auto; padding: 6px; font-size: ${fontSize}; color: #000; font-variant-numeric: tabular-nums; }
+    body { font-family: ui-monospace, "Noto Sans Tamil", "Latha", SFMono-Regular, Menlo, monospace; width: ${mmWidth}; margin: 0 auto; padding: 6px; font-size: ${fontSize}; color: #000; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .line { border-top: 1px dashed #333; margin: 6px 0; }
     table { width: 100%; border-collapse: collapse; font-size: ${receipt.paperWidth === '58mm' ? '9.5px' : '10.5px'}; }
@@ -367,15 +367,18 @@ export function buildWhatsAppShareUrl(
   invoice: PrintableInvoiceData,
   store: Pick<StoreDTO, 'name'>,
 ): string {
+  const modeLabel = invoice.paymentMode === 'QR_ONLINE' ? 'UPI QR (Online)' : 'Cash';
   const lines = [
     `*${store.name}* — Invoice ${invoice.invoiceNumber}`,
     `Date: ${new Date(invoice.createdAt).toLocaleString('en-IN')}`,
-    `Payment: ${invoice.paymentMode}`,
+    `Payment: ${modeLabel}`,
     '',
     ...invoice.items.map(
       (it) => `• ${it.itemNameSnapshot} × ${it.quantity} = ${formatINR(it.lineTotalPaise)}`,
     ),
     '',
+    `Subtotal: ${formatINR(invoice.subtotalPaise)} | GST: ${formatINR(invoice.taxPaise)}`,
+    ...(invoice.discountPaise > 0 ? [`Discount: -${formatINR(invoice.discountPaise)}`] : []),
     `*Grand Total: ${formatINR(invoice.totalPaise)}*`,
     'Thank you for shopping with us!',
   ];
