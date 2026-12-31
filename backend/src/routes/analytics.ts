@@ -128,7 +128,7 @@ analyticsRouter.get(
               createdAt: true,
               customer: { select: { name: true } },
               terminal: { select: { code: true } },
-              items: { select: { id: true } },
+              _count: { select: { items: true } },
             },
             orderBy: { createdAt: 'desc' },
             take: 10,
@@ -346,7 +346,7 @@ analyticsRouter.get(
           totalPaise: inv.totalPaise,
           customerName: inv.customer?.name ?? 'Walk-in Customer',
           terminalCode: inv.terminal.code,
-          itemCount: inv.items.length,
+          itemCount: inv._count.items,
           createdAt: inv.createdAt.toISOString(),
         })),
       });

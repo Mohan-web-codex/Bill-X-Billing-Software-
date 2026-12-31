@@ -32,27 +32,51 @@ async function buildShiftZReport(shiftId: string, storeId: string) {
     include: {
       terminal: { select: { id: true, code: true } },
       openedBy: { select: { id: true, name: true, role: true } },
-      pettyCash: { orderBy: { createdAt: 'desc' } },
+      pettyCash: {
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, amountPaise: true, note: true, createdAt: true },
+      },
     },
   });
   if (!shift) return null;
+  return computeShiftZReportFromRow(shift, storeId);
+}
 
+async function computeShiftZReportFromRow(
+  shift: {
+    id: string;
+    terminalId: string;
+    openingCashPaise: number;
+    countedCashPaise: number | null;
+    openedAt: Date;
+    closedAt: Date | null;
+    pettyCash: Array<{ id: string; amountPaise: number; note: string; createdAt: Date }>;
+    [key: string]: unknown;
+  },
+  storeId: string,
+) {
   const endBound = shift.closedAt ?? new Date();
-  const invoices = await prisma.invoice.findMany({
+  const grouped = await prisma.invoice.groupBy({
+    by: ['paymentMode'],
     where: {
       storeId,
       terminalId: shift.terminalId,
       createdAt: { gte: shift.openedAt, lte: endBound },
       status: { not: InvoiceStatus.VOIDED },
     },
-    select: { paymentMode: true, totalPaise: true },
+    _sum: { totalPaise: true },
+    _count: { id: true },
   });
 
   let cashSalesPaise = 0;
   let qrSalesPaise = 0;
-  for (const inv of invoices) {
-    if (inv.paymentMode === PaymentMode.CASH) cashSalesPaise += inv.totalPaise;
-    else if (inv.paymentMode === PaymentMode.QR_ONLINE) qrSalesPaise += inv.totalPaise;
+  let invoiceCount = 0;
+  for (const row of grouped) {
+    const sum = row._sum.totalPaise ?? 0;
+    const cnt = row._count.id ?? 0;
+    invoiceCount += cnt;
+    if (row.paymentMode === PaymentMode.CASH) cashSalesPaise += sum;
+    else if (row.paymentMode === PaymentMode.QR_ONLINE) qrSalesPaise += sum;
   }
 
   const pettyCashTotalPaise = shift.pettyCash.reduce((acc, p) => acc + p.amountPaise, 0);
@@ -68,7 +92,7 @@ async function buildShiftZReport(shiftId: string, storeId: string) {
     cashSalesPaise,
     qrSalesPaise,
     totalSalesPaise: cashSalesPaise + qrSalesPaise,
-    invoiceCount: invoices.length,
+    invoiceCount,
     pettyCashTotalPaise,
     expectedCashPaise,
     variancePaise,
@@ -83,31 +107,52 @@ shiftsRouter.get(
       const storeId = req.auth!.userProfile.storeId!;
       const { terminalId } = req.query as { terminalId?: string };
 
-      const openShift = await prisma.shift.findFirst({
-        where: {
-          storeId,
-          status: ShiftStatus.OPEN,
-          ...(terminalId ? { terminalId } : {}),
-        },
-        orderBy: { openedAt: 'desc' },
-      });
+      const [openShift, history] = await Promise.all([
+        prisma.shift.findFirst({
+          where: {
+            storeId,
+            status: ShiftStatus.OPEN,
+            ...(terminalId ? { terminalId } : {}),
+          },
+          include: {
+            terminal: { select: { id: true, code: true } },
+            openedBy: { select: { id: true, name: true, role: true } },
+            pettyCash: {
+              orderBy: { createdAt: 'desc' },
+              select: { id: true, amountPaise: true, note: true, createdAt: true },
+            },
+          },
+          orderBy: { openedAt: 'desc' },
+        }),
+        prisma.shift.findMany({
+          where: {
+            storeId,
+            status: ShiftStatus.CLOSED,
+            ...(terminalId ? { terminalId } : {}),
+          },
+          select: {
+            id: true,
+            storeId: true,
+            terminalId: true,
+            openedById: true,
+            openingCashPaise: true,
+            expectedCashPaise: true,
+            countedCashPaise: true,
+            status: true,
+            openedAt: true,
+            closedAt: true,
+            terminal: { select: { id: true, code: true } },
+            openedBy: { select: { id: true, name: true } },
+            pettyCash: {
+              select: { id: true, amountPaise: true, note: true, createdAt: true },
+            },
+          },
+          orderBy: { closedAt: 'desc' },
+          take: 15,
+        }),
+      ]);
 
-      const history = await prisma.shift.findMany({
-        where: {
-          storeId,
-          status: ShiftStatus.CLOSED,
-          ...(terminalId ? { terminalId } : {}),
-        },
-        include: {
-          terminal: { select: { id: true, code: true } },
-          openedBy: { select: { id: true, name: true } },
-          pettyCash: true,
-        },
-        orderBy: { closedAt: 'desc' },
-        take: 15,
-      });
-
-      const currentReport = openShift ? await buildShiftZReport(openShift.id, storeId) : null;
+      const currentReport = openShift ? await computeShiftZReportFromRow(openShift, storeId) : null;
       res.status(200).json({
         currentShift: currentReport,
         history,
