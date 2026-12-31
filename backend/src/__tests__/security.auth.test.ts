@@ -343,12 +343,17 @@ describe('Security, Auth, Zod Injection Defense & RBAC', () => {
     expect(okRes.headers['x-response-time']).toMatch(/ms$/);
   });
 
-  it('exposes /api/health/ready with request-id and rate-limit headers', async () => {
+  it('exposes /api/health/ready with request-id and applies 2000-req rate-limit headers on API routes', async () => {
     const res = await request(app).get('/api/health/ready');
     expect(res.status).toBe(200);
     expect(res.body.ready).toBe(true);
     expect(res.headers['x-request-id']).toBeTruthy();
-    expect(res.headers['x-ratelimit-limit']).toBeTruthy();
+
+    const apiRes = await request(app)
+      .get('/api/categories')
+      .set('Authorization', 'Bearer owner-token');
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.headers['x-ratelimit-limit']).toBe('2000');
   });
 
   it('rejects non-JSON payloads with 415 and blocks SVG XSS uploads', async () => {
