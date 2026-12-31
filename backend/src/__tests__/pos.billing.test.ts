@@ -2,7 +2,17 @@ import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { InvoiceStatus, PaymentMode, Prisma, StockReason, TaxMode, UserRole } from '@prisma/client';
+import {
+  BillPaperWidth,
+  InvoiceStatus,
+  PaymentMode,
+  PrinterConnectionType,
+  Prisma,
+  ReceiptLanguage,
+  StockReason,
+  TaxMode,
+  UserRole,
+} from '@prisma/client';
 
 const STORE_ID = '11111111-1111-4111-8111-111111111111';
 const TERMINAL_ID = '22222222-2222-4222-8222-222222222222';
@@ -101,6 +111,9 @@ const mem = {
   ledger: [] as MemLedgerRow[],
   invoices: [] as MemInvoice[],
   creditNotes: [] as MemInvoice['creditNotes'],
+  printers: [] as Array<Record<string, unknown>>,
+  templates: [] as Array<Record<string, unknown>>,
+  auditLogs: [] as Array<Record<string, unknown>>,
 };
 
 function computeStock(productId: string): number {
@@ -122,6 +135,25 @@ vi.mock('../lib/prisma', () => {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id === STORE_ID ? mem.store : null,
       ),
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
+        if (where.id !== STORE_ID) throw new Error('Store not found');
+        return mem.store;
+      }),
+    },
+    storeSettings: {
+      findUnique: vi.fn(async () => ({
+        storeId: STORE_ID,
+        billPaperWidth: BillPaperWidth.W80MM,
+        billHeaderText: 'Billix Test Mart',
+        billFooterText: 'Thank you!',
+        showLogo: true,
+        showGstin: true,
+        showSku: false,
+        appLanguage: 'en',
+        billLanguage: 'en',
+        syncEnabled: true,
+        updatedAt: new Date(),
+      })),
     },
     terminal: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; storeId: string } }) =>
@@ -207,6 +239,7 @@ vi.mock('../lib/prisma', () => {
             ...i,
             customer: null,
             terminal: { code: mem.terminal.code },
+            _count: { items: i.items.length },
           }));
       }),
       aggregate: vi.fn(async ({ where }: { where: { status?: { not?: InvoiceStatus }; createdAt?: { gte?: Date; lte?: Date } } }) => {
@@ -285,6 +318,103 @@ vi.mock('../lib/prisma', () => {
         inv?.creditNotes.push(cn);
         return cn;
       }),
+    },
+    printerDevice: {
+      findMany: vi.fn(async ({ where }: { where: { storeId: string } }) =>
+        mem.printers.filter((p) => p.storeId === where.storeId),
+      ),
+      findFirst: vi.fn(async ({ where }: { where: { id?: string; storeId: string; isDefault?: boolean } }) =>
+        mem.printers.find(
+          (p) =>
+            p.storeId === where.storeId &&
+            (where.id ? p.id === where.id : true) &&
+            (where.isDefault !== undefined ? p.isDefault === where.isDefault : true),
+        ) ?? null,
+      ),
+      count: vi.fn(async ({ where }: { where: { storeId: string } }) =>
+        mem.printers.filter((p) => p.storeId === where.storeId).length,
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const now = new Date();
+        const row = {
+          id: crypto.randomUUID(),
+          lastTestedAt: null,
+          lastStatus: null,
+          createdAt: now,
+          updatedAt: now,
+          ...data,
+        };
+        mem.printers.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = mem.printers.find((p) => p.id === where.id)!;
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: { storeId: string }; data: Record<string, unknown> }) => {
+        let count = 0;
+        for (const p of mem.printers) {
+          if (p.storeId === where.storeId) {
+            Object.assign(p, data);
+            count += 1;
+          }
+        }
+        return { count };
+      }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const idx = mem.printers.findIndex((p) => p.id === where.id);
+        return mem.printers.splice(idx, 1)[0];
+      }),
+    },
+    receiptTemplate: {
+      findMany: vi.fn(async ({ where }: { where: { storeId: string } }) =>
+        mem.templates.filter((t) => t.storeId === where.storeId),
+      ),
+      findFirst: vi.fn(async ({ where }: { where: { id?: string; storeId: string; isDefault?: boolean } }) =>
+        mem.templates.find(
+          (t) =>
+            t.storeId === where.storeId &&
+            (where.id ? t.id === where.id : true) &&
+            (where.isDefault !== undefined ? t.isDefault === where.isDefault : true),
+        ) ?? null,
+      ),
+      count: vi.fn(async ({ where }: { where: { storeId: string } }) =>
+        mem.templates.filter((t) => t.storeId === where.storeId).length,
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const now = new Date();
+        const row = { id: crypto.randomUUID(), createdAt: now, updatedAt: now, ...data };
+        mem.templates.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = mem.templates.find((t) => t.id === where.id)!;
+        Object.assign(row, data, { updatedAt: new Date() });
+        return row;
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: { storeId: string }; data: Record<string, unknown> }) => {
+        let count = 0;
+        for (const t of mem.templates) {
+          if (t.storeId === where.storeId) {
+            Object.assign(t, data);
+            count += 1;
+          }
+        }
+        return { count };
+      }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const idx = mem.templates.findIndex((t) => t.id === where.id);
+        return mem.templates.splice(idx, 1)[0];
+      }),
+    },
+    securityAuditLog: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: crypto.randomUUID(), createdAt: new Date(), ...data };
+        mem.auditLogs.push(row);
+        return row;
+      }),
+      findMany: vi.fn(async () => mem.auditLogs),
     },
   };
   client.$transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(client));
@@ -575,5 +705,125 @@ describe('POS Stock Ledger, Cash/QR Checkout, Idempotency, Void & Analytics', ()
     expect(createManySpy).toHaveBeenCalledTimes(2);
     expect(computeStock(PROD_RICE_ID)).toBe(10);
     expect(computeStock(PROD_SUGAR_ID)).toBe(20);
+  });
+
+  it('supports PrinterDevice CRUD, default switching, loopback SSRF block & test-print ESC/POS dispatch', async () => {
+    mem.printers = [];
+    const usbRes = await request(app)
+      .post('/api/printers')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        name: 'Front USB 80mm',
+        connectionType: PrinterConnectionType.USB,
+        paperWidth: '80mm',
+        autoCut: true,
+        openCashDrawer: true,
+        isDefault: true,
+      });
+    expect(usbRes.status).toBe(201);
+    expect(usbRes.body.printer.connectionType).toBe('USB');
+
+    const btRes = await request(app)
+      .post('/api/printers')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        name: 'Mobile Bluetooth 58mm',
+        connectionType: PrinterConnectionType.BLUETOOTH,
+        paperWidth: '58mm',
+        isDefault: false,
+      });
+    expect(btRes.status).toBe(201);
+
+    const ssrfRes = await request(app)
+      .post('/api/printers')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        name: 'Blocked Localhost',
+        connectionType: PrinterConnectionType.WIRED_LAN,
+        paperWidth: '80mm',
+        address: '127.0.0.1',
+        port: 9100,
+      });
+    expect(ssrfRes.status).toBe(400);
+
+    const defRes = await request(app)
+      .post(`/api/printers/${btRes.body.printer.id}/set-default`)
+      .set('Authorization', 'Bearer pos-owner');
+    expect(defRes.status).toBe(200);
+    expect(defRes.body.printer.isDefault).toBe(true);
+
+    const testRes = await request(app)
+      .post(`/api/printers/${usbRes.body.printer.id}/test`)
+      .set('Authorization', 'Bearer pos-owner')
+      .send({ language: 'ta' });
+    expect(testRes.status).toBe(200);
+    expect(testRes.body.mode).toBe('client_transport');
+    expect(testRes.body.escPosBase64).toBeTruthy();
+    expect(testRes.body.receipt.language).toBe('ta');
+  });
+
+  it('supports bilingual (en/ta) ReceiptTemplate CRUD and blocks unsupported languages', async () => {
+    mem.templates = [];
+    const taRes = await request(app)
+      .post('/api/receipt-templates')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        name: 'Tamil Counter 58mm',
+        language: ReceiptLanguage.ta,
+        paperWidth: '58mm',
+        headerTitle: 'பில்லிக்ஸ் ஸ்டோர்',
+        subHeader: 'வரி ரசீது',
+        footerText: 'நன்றி!',
+        isDefault: true,
+      });
+    expect(taRes.status).toBe(201);
+    expect(taRes.body.template.language).toBe('ta');
+
+    const hiReject = await request(app)
+      .post('/api/receipt-templates')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        name: 'Unsupported Hindi',
+        language: 'hi',
+        paperWidth: '80mm',
+        headerTitle: 'Test',
+      });
+    expect(hiReject.status).toBe(400);
+
+    const listRes = await request(app)
+      .get('/api/receipt-templates')
+      .set('Authorization', 'Bearer pos-owner');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.templates.length).toBe(1);
+    expect(BillPaperWidth.W58MM).toBeTruthy();
+  });
+
+  it('processes per-item Partial Return with RETURN ledger restock and CreditNote', async () => {
+    const invRes = await request(app)
+      .post('/api/invoices')
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        storeId: STORE_ID,
+        terminalId: TERMINAL_ID,
+        idempotencyKey: 'idem-partial-ret-001',
+        paymentMode: 'QR_ONLINE',
+        items: [{ productId: PROD_RICE_ID, quantity: 4 }],
+      });
+    expect(invRes.status).toBe(201);
+    expect(computeStock(PROD_RICE_ID)).toBe(6);
+
+    const retRes = await request(app)
+      .post(`/api/invoices/${invRes.body.invoice.id}/return`)
+      .set('Authorization', 'Bearer pos-owner')
+      .send({
+        reason: 'Customer returned 1 packet',
+        refundAmountPaise: 13500,
+        managerPin: '2580',
+        items: [{ productId: PROD_RICE_ID, quantity: '1' }],
+      });
+    expect(retRes.status).toBe(201);
+    expect(retRes.body.invoice.status).toBe('PARTIAL_RETURN');
+    expect(retRes.body.creditNote.refundAmountPaise).toBe(13500);
+    expect(computeStock(PROD_RICE_ID)).toBe(7);
   });
 });

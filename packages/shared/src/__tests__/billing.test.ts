@@ -2,17 +2,21 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addPaise,
+  buildEscPosReceiptBytes,
   buildUpiUri,
   calculateCartTotals,
   calculateLineTax,
   createInvoiceSchema,
+  formatBilingualReceipt,
   formatINR,
   formatInvoiceNumber,
   getIndianFiscalYearShort,
   isValidHsnOrSac,
   multiplyPaiseByQty,
   paiseToRupeeString,
+  printerDeviceCreateSchema,
   productCreateSchema,
+  receiptTemplateCreateSchema,
   storeOnboardingSchema,
   toPaise,
 } from '../index';
@@ -233,5 +237,99 @@ describe('invoice formatter, UPI URI & Zod schemas', () => {
     const parsed = new URL(uri);
     assert.equal(parsed.searchParams.get('am'), '0.50');
     assert.equal(parsed.searchParams.get('tn'), 'Billix POS Payment');
+  });
+
+  it('formats bilingual English & Tamil 58mm/80mm receipts and generates valid ESC/POS bytes', () => {
+    const receiptTa = formatBilingualReceipt({
+      store: {
+        name: 'Sri Murugan Mart',
+        address: '12 Anna Salai, Chennai',
+        phone: '+919876543210',
+        gstin: '33AABCU9603R1ZM',
+        upiVpa: 'murugan@okaxis',
+      },
+      template: {
+        language: 'ta',
+        paperWidth: '58mm',
+        headerTitle: 'ஸ்ரீ முருகன் மார்ட்',
+        subHeader: 'சில்லறை வரி ரசீது',
+        showGstin: true,
+        showHsn: true,
+        showTaxBreakup: true,
+        showUpiQr: true,
+        footerText: 'நன்றி! மீண்டும் வருக!',
+      },
+      invoice: {
+        invoiceNumber: 'W1-26-0009',
+        createdAt: '2026-12-30T10:15:00.000Z',
+        paymentMode: 'QR_ONLINE',
+        subtotalPaise: 12857,
+        taxPaise: 643,
+        discountPaise: 0,
+        totalPaise: 13500,
+        items: [
+          {
+            itemNameSnapshot: 'Basmati Rice 1kg',
+            skuSnapshot: 'RICE-1KG',
+            hsnCode: '1006',
+            quantity: 1,
+            unitPricePaiseSnapshot: 13500,
+            lineTotalPaise: 13500,
+          },
+        ],
+      },
+    });
+    assert.equal(receiptTa.language, 'ta');
+    assert.equal(receiptTa.paperWidth, '58mm');
+    assert.equal(receiptTa.labels.taxInvoice, 'வரி ரசீது');
+    assert.ok(receiptTa.upiUri?.startsWith('upi://pay?'));
+    assert.equal(receiptTa.itemRows[0]?.hsn, '1006');
+
+    const escPosBytes = buildEscPosReceiptBytes(receiptTa, {
+      autoCut: true,
+      openCashDrawer: true,
+    });
+    assert.equal(escPosBytes[0], 0x1b);
+    assert.equal(escPosBytes[1], 0x40); // ESC @ init
+    assert.ok(escPosBytes.length > 80);
+    // Contains drawer kick ESC p (0x1b, 0x70) and paper cut GS V (0x1d, 0x56)
+    const hexStr = Buffer.from(escPosBytes).toString('hex');
+    assert.ok(hexStr.includes('1b70'), 'expected ESC p cash drawer command');
+    assert.ok(hexStr.includes('1d56'), 'expected GS V auto-cut command');
+  });
+
+  it('validates PrinterDevice & ReceiptTemplate schemas (en/ta only, USB/LAN/BT/WiFi)', () => {
+    const validLan = printerDeviceCreateSchema.safeParse({
+      name: 'Counter LAN 80mm',
+      connectionType: 'WIRED_LAN',
+      paperWidth: '80mm',
+      address: '192.168.1.25',
+      port: 9100,
+    });
+    assert.equal(validLan.success, true);
+
+    const invalidPort = printerDeviceCreateSchema.safeParse({
+      name: 'Bad Printer',
+      connectionType: 'WIFI',
+      paperWidth: '58mm',
+      port: 70000,
+    });
+    assert.equal(invalidPort.success, false);
+
+    const validTaTemplate = receiptTemplateCreateSchema.safeParse({
+      name: 'Tamil Thermal 58mm',
+      language: 'ta',
+      paperWidth: '58mm',
+      headerTitle: 'தமிழ் பில்',
+    });
+    assert.equal(validTaTemplate.success, true);
+
+    const invalidLang = receiptTemplateCreateSchema.safeParse({
+      name: 'Unsupported Hindi',
+      language: 'hi',
+      paperWidth: '80mm',
+      headerTitle: 'Store',
+    });
+    assert.equal(invalidLang.success, false);
   });
 });
